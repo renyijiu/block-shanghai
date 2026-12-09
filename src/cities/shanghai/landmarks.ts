@@ -4,7 +4,7 @@ import type { LandmarkContext, LandmarkDef, PartOptions } from '../../engine/cit
 import { aLandmarks } from './landmarks-a.ts'
 import { bLandmarks } from './landmarks-b.ts'
 import { starpark } from './park.ts'
-import { chineseRoof, hall, LIGHT, TILE, WARM } from './parts.ts'
+import { boxAt, chineseRoof, deckRail, FLAT, GLOW, hall, lamp, lantern, LIGHT, NEON, TILE, W0, wallCourse, WARM } from './parts.ts'
 
 const STONE = 0xd8cdb4
 const STONE_DARK = 0xb8ab90
@@ -159,13 +159,10 @@ const bund: LandmarkDef = {
       const r1 = bundEdge(x + 5, 3) + 0.5
       const tw = Math.atan2(r1 - r0, 5)
       const zo = (r0 + r1) / 2
-      c.slab(x + 2.5, (zi + zo) / 2, 5.4, zi - zo, 0, 0.45, 0xb9b3a6, tw, { windows: 0 })
-      c.slab(x + 2.5, zo + 0.2, 5.4, 0.4, 0.45, 1.6, 0x8d9096, tw, { windows: 0 })
-      c.slab(x + 2.5, zo + 0.2, 5.4, 0.5, 1.6, 1.8, 0xcfe3ff, tw, { ...LIGHT, collide: false })
-      if ((x + 80) % 15 === 0) {
-        c.box(x + 2.3, 0.45, zo + 1, x + 2.7, 5, zo + 1.4, 0x4a4d52, { windows: 0 })
-        c.box(x + 2, 5, zo + 0.7, x + 3, 5.6, zo + 1.7, 0xfff1c9, LIGHT)
-      }
+      c.slab(x + 2.5, (zi + zo) / 2, 5.4, zi - zo, 0, 0.45, 0xb9b3a6, tw, W0)
+      c.slab(x + 2.5, zo + 0.2, 5.4, 0.4, 0.45, 1.6, 0x8d9096, tw, W0)
+      c.slab(x + 2.5, zo + 0.2, 5.4, 0.5, 1.6, 1.8, 0xcfe3ff, tw, GLOW)
+      if ((x + 80) % 15 === 0) lamp(c, x + 2.5, zo + 1.2, 4.55, 0.45, 0.5, 0.2)
     }
   },
   desc: '黄浦江西岸一字排开的几十栋西式建筑，哥特、巴洛克、古典主义、装饰艺术风格都有，被称为“万国建筑博览群”。',
@@ -203,15 +200,8 @@ const orientalPearl: LandmarkDef = {
     c.column(0, 0, 0.8, 141, 184, 0xd8d8d8, { windows: 0, collide: false })
     c.box(-0.6, 184, -0.6, 0.6, 187, 0.6, 0xff6060, { ...LIGHT, collide: false })
     // 观光廊：上球外一圈，四周玻璃护栏（1.6 格高，跳不过去）
-    c.box(-9, 99.5, -9, 9, 100, 9, 0x9aa3ad, { windows: 0, collide: false })
-    c.platform(-9, -9, 9, 9, 100)
-    for (const [x0, z0, x1, z1] of [
-      [-9, -9, 9, -8.7],
-      [-9, 8.7, 9, 9],
-      [-9, -8.7, -8.7, 8.7],
-      [8.7, -8.7, 9, 8.7]
-    ] as const)
-      c.box(x0, 100, z0, x1, 101.6, z1, 0xb7e3ff, { ...LIGHT, collide: true })
+    c.box(-9, 99.5, -9, 9, 100, 9, 0x9aa3ad, FLAT)
+    deckRail(c, -9, -9, 9, 9, 100, 1.6, 0xb7e3ff, { ...LIGHT, collide: true })
     c.elevator(0, 15, 0, 100, 8, '263 米观光层')
   },
   desc: '468 米的广播电视塔，11 个大小不一的球体串在三根立柱上，取“大珠小珠落玉盘”的意境。',
@@ -240,16 +230,9 @@ const shanghaiTower: LandmarkDef = {
       c.slab(0, 0, w, w, 6 + 240 * t, 6 + 240 * (t + 1 / n), 0x8fb2c7, (t * 2 * Math.PI) / 3, { glass: true })
     }
     // 塔冠：顶上的观光平台和一圈灯
-    c.slab(0, 0, 9, 9, 246, 247, 0xc9d4da, (2 * Math.PI) / 3, { windows: 0, collide: false })
-    c.platform(-4.5, -4.5, 4.5, 4.5, 247)
-    for (const [x0, z0, x1, z1] of [
-      [-4.5, -4.5, 4.5, -4.2],
-      [-4.5, 4.2, 4.5, 4.5],
-      [-4.5, -4.2, -4.2, 4.2],
-      [4.2, -4.2, 4.5, 4.2]
-    ] as const)
-      c.box(x0, 247, z0, x1, 248.6, z1, 0xdff1ff, { glass: true, windows: 0, collide: true })
-    for (const y of [248, 251]) c.slab(0, 0, 9.4, 9.4, y, y + 0.4, 0xbfe3ff, (2 * Math.PI) / 3, { ...LIGHT, collide: false })
+    c.slab(0, 0, 9, 9, 246, 247, 0xc9d4da, (2 * Math.PI) / 3, FLAT)
+    deckRail(c, -4.5, -4.5, 4.5, 4.5, 247, 1.6, 0xdff1ff, { glass: true, windows: 0, collide: true })
+    for (const y of [248, 251]) c.slab(0, 0, 9.4, 9.4, y, y + 0.4, 0xbfe3ff, (2 * Math.PI) / 3, GLOW)
     c.elevator(0, 16, 0, 247, 0, '顶层观光厅“上海之巅”')
   },
   desc: '632 米的中国第一高楼，外幕墙旋转 120° 向上收窄，像一条盘旋上升的龙。',
@@ -372,29 +355,17 @@ const yuyuan: LandmarkDef = {
   build(c) {
     const RED = 0x8b3a2a
     const WALL = 0xf2efe6
-    const LANTERN = 0xff4a3a
     // 荷花池：浅水，四周石栏杆（只在九曲桥两头留口）；掉下桥能蹚水走回岸边
-    c.box(-16, 0, -7, 5, 0.06, 9, 0x4f8f8a, { windows: 0, collide: false })
-    for (const [x0, z0, x1, z1] of [
-      [-16.4, -7.4, 5.4, -7],
-      [5, -7, 5.4, 9.4],
-      [-12.5, 9, 5.4, 9.4],
-      [-16.4, -7, -16, 6.5]
-    ] as const)
-      c.box(x0, 0, z0, x1, 0.9, z1, 0xc9c2b2, { windows: 0 })
+    c.box(-16, 0, -7, 5, 0.06, 9, 0x4f8f8a, FLAT)
+    wallCourse(c, [[-16.4, -7.4, 5.4, -7], [5, -7, 5.4, 9.4], [-12.5, 9, 5.4, 9.4], [-16.4, -7, -16, 6.5]], 0.9, 0xc9c2b2)
     // 湖心亭：两层，架在池中的台子上，四角挂灯笼
-    c.box(-4.5, 0, -3.5, 4.5, 0.5, 3.5, 0xb9b0a0, { windows: 0, collide: false })
+    c.box(-4.5, 0, -3.5, 4.5, 0.5, 3.5, 0xb9b0a0, FLAT)
     c.platform(-4.5, -3.5, 4.5, 3.5, 0.5)
     c.box(-3, 0.5, -2, 3, 3, 2, RED, { windows: 0.4 })
     chineseRoof(c, 0, 0, 8, 5.6, 3, 2)
     c.box(-2.2, 4.4, -1.4, 2.2, 5.8, 1.4, RED, { windows: 0.4, collide: false })
     chineseRoof(c, 0, 0, 6, 4, 5.8, 3)
-    for (const [dx, dz] of [
-      [-3.6, -2.6],
-      [3.6, -2.6],
-      [-3.6, 2.6],
-      [3.6, 2.6]
-    ]) c.box(dx! - 0.25, 2.3, dz! - 0.25, dx! + 0.25, 2.9, dz! + 0.25, LANTERN, { ...LIGHT, collide: false })
+    for (const dx of [-3.6, 3.6]) for (const dz of [-2.6, 2.6]) lantern(c, dx, 2.3, dz, 0.25, 0.6)
     // 九曲桥：从亭子西南角折来折去走到池塘西南角（九段，交替向西、向南）；桥面是平台，石栏只做样子
     let x = -4.5
     let z = 2
@@ -404,51 +375,34 @@ const yuyuan: LandmarkDef = {
       const nz = west ? z : z + 2.2
       const [x0, x1] = [Math.min(x, nx) - 0.8, Math.max(x, nx) + 0.8]
       const [z0, z1] = [Math.min(z, nz) - 0.8, Math.max(z, nz) + 0.8]
-      c.box(x0, 0, z0, x1, 0.5, z1, 0xc9c2b2, { windows: 0, collide: false })
+      c.box(x0, 0, z0, x1, 0.5, z1, 0xc9c2b2, FLAT)
       c.platform(x0, z0, x1, z1, 0.5)
-      // 外侧石栏
-      if (west) c.box(x0, 0.5, z0, x1, 0.9, z0 + 0.15, 0xd8d2c4, { windows: 0, collide: false })
-      else c.box(x1 - 0.15, 0.5, z0, x1, 0.9, z1, 0xd8d2c4, { windows: 0, collide: false })
+      if (west) c.box(x0, 0.5, z0, x1, 0.9, z0 + 0.15, 0xd8d2c4, FLAT)
+      else c.box(x1 - 0.15, 0.5, z0, x1, 0.9, z1, 0xd8d2c4, FLAT)
       x = nx
       z = nz
     }
-    // 桥头的九曲桥广场
-    c.box(-19, 0, 9.4, -9, 0.08, 16, 0xbdb5a5, { windows: 0, collide: false })
+    c.box(-19, 0, 9.4, -9, 0.08, 16, 0xbdb5a5, FLAT)
     // 豫园：白墙黛瓦的园墙，南墙是起伏的“龙墙”；园里有三穗堂、点春堂和大假山
-    const walls: [number, number, number, number][] = [
-      [-6, -25.4, 18, -25],
-      [-6.4, -25, -6, -8],
-      [-6, -8.4, 5, -8],
-      [5, -8, 5.4, 4],
-      [5, 12, 18, 12.4],
-      [18, -25, 18.4, 12.4]
-    ]
-    for (const [x0, z0, x1, z1] of walls) {
-      c.box(x0, 0, z0, x1, 2.4, z1, WALL, { windows: 0 })
-      c.box(x0 - 0.2, 2.4, z0 - 0.2, x1 + 0.2, 2.75, z1 + 0.2, TILE, { windows: 0, collide: false })
-    }
-    for (let x = -5.5; x < 4.5; x += 1) c.box(x, 2.75, -8.35, x + 1, 2.95 + 0.5 * (1 + Math.sin(x * 0.9)), -8.05, TILE, { windows: 0, collide: false })
+    wallCourse(
+      c,
+      [[-6, -25.4, 18, -25], [-6.4, -25, -6, -8], [-6, -8.4, 5, -8], [5, -8, 5.4, 4], [5, 12, 18, 12.4], [18, -25, 18.4, 12.4]],
+      2.4,
+      WALL,
+      { color: TILE, h: 0.35, overhang: 0.2 }
+    )
+    for (let x = -5.5; x < 4.5; x += 1) c.box(x, 2.75, -8.35, x + 1, 2.95 + 0.5 * (1 + Math.sin(x * 0.9)), -8.05, TILE, FLAT)
     hall(c, 6, -18, 10, 6, 4, RED, 2)
     hall(c, 12, -2, 6, 5, 3.2, RED)
-    for (const [rx, rz, h] of [
-      [-2, -21, 4],
-      [0, -22, 6],
-      [1.5, -20, 3],
-      [-3.5, -19, 2.5]
-    ] as const)
-      c.box(rx - 1.6, 0, rz - 1.4, rx + 1.6, h, rz + 1.4, 0x8e8b84, { windows: 0 })
-    c.box(11.5, 0, 6.5, 12.5, 3.2, 7.3, 0x9a968c, { windows: 0 })
+    for (const [rx, rz, h] of [[-2, -21, 4], [0, -22, 6], [1.5, -20, 3], [-3.5, -19, 2.5]] as const) boxAt(c, rx, rz, 3.2, 2.8, 0, h, 0x8e8b84, W0)
+    c.box(11.5, 0, 6.5, 12.5, 3.2, 7.3, 0x9a968c, W0)
     // 城隍庙：坐北朝南，大殿、山门、门前牌楼；檐下一排红灯笼
     hall(c, 11, 17, 12, 7, 5, 0xc9a24a, 2)
-    for (let k = -5; k <= 5; k += 2) c.box(11 + k - 0.25, 4.3, 20.6, 11 + k + 0.25, 4.9, 21, LANTERN, { ...LIGHT, collide: false })
+    for (let k = -5; k <= 5; k += 2) lantern(c, 11 + k, 4.3, 20.8, 0.25, 0.6)
     hall(c, 11, 25, 10, 4, 4, RED)
-    for (const px of [5.5, 9, 13, 16.5]) c.box(px - 0.4, 0, 30.6, px + 0.4, 5, 31.4, RED, { windows: 0 })
+    for (const px of [5.5, 9, 13, 16.5]) boxAt(c, px, 31, 0.8, 0.8, 0, 5, RED, W0)
     chineseRoof(c, 11, 31, 13, 2.4, 5, 2)
-    for (const [x0, z0, x1, z1] of [
-      [5, 12.4, 5.4, 28],
-      [16.6, 12.4, 17, 28]
-    ] as const)
-      c.box(x0, 0, z0, x1, 2.6, z1, 0xc9a24a, { windows: 0 })
+    wallCourse(c, [[5, 12.4, 5.4, 28], [16.6, 12.4, 17, 28]], 2.6, 0xc9a24a)
   },
   desc: '明代的江南园林，湖心亭和九曲桥是最经典的画面；隔壁城隍庙一带是老城厢的小吃中心。',
   tip: '元宵节有灯会；湖心亭四角的灯笼夜里会亮。'
@@ -517,41 +471,27 @@ const nanjingRoad: LandmarkDef = {
   focusY: 6,
   photoR: 250,
   build(c) {
-    const NEON = [0xff3d6e, 0x37c8ff, 0xffd23a, 0x7cff6b, 0xff7a2f, 0xc77dff]
     const FACADE = [0xd9cfbd, 0xc9b9a0, 0xe4dccb, 0xb9a88c]
     // 步行街路面
-    c.box(-48, 0, -4, 46, 0.06, 4, 0xb8b1a6, { windows: 0, collide: false })
+    c.box(-48, 0, -4, 46, 0.06, 4, 0xb8b1a6, FLAT)
     let k = 0
     for (const side of [1, -1]) {
-      // 两边的商铺：宽窄、高低错开，四川中路（x ≈ -2）、江西中路（x ≈ 22）两个路口留空
       let x = -22
       while (x < 44) {
         const x1 = Math.min(44, x + 7 + ((k * 5) % 4))
-        if (x < -1 && x1 > -3) {
-          x = -1
-          continue
-        }
-        if (x < 23 && x1 > 21) {
-          x = 23
-          continue
-        }
+        if (x < -1 && x1 > -3) { x = -1; continue }
+        if (x < 23 && x1 > 21) { x = 23; continue }
         const h = 7 + ((k * 7 + (side > 0 ? 3 : 0)) % 6)
         const [z0, z1] = side > 0 ? [4, 12] : [-12, -4]
         c.box(x, 0, z0, x1 - 0.4, h, z1, FACADE[k % FACADE.length]!, { windows: 1 })
-        // 竖向霓虹招牌，伸出立面
         const sz = side > 0 ? 3.6 : -3.6
-        c.box(x + 2.5, 2.5, sz - 0.15, x + 3.5, 6.5, sz + 0.15, NEON[k % NEON.length]!, { ...LIGHT, collide: false })
-        // 门头灯带
-        c.box(x, 2.2, side > 0 ? 3.8 : -4, x1 - 0.4, 2.5, side > 0 ? 4 : -3.8, NEON[(k + 2) % NEON.length]!, { ...LIGHT, collide: false })
+        c.box(x + 2.5, 2.5, sz - 0.15, x + 3.5, 6.5, sz + 0.15, NEON[k % NEON.length]!, GLOW)
+        c.box(x, 2.2, side > 0 ? 3.8 : -4, x1 - 0.4, 2.5, side > 0 ? 4 : -3.8, NEON[(k + 2) % NEON.length]!, GLOW)
         k++
         x = x1
       }
     }
-    // 路中间的路灯
-    for (let x = -40; x <= 40; x += 12) {
-      c.box(x - 0.15, 0, -0.15, x + 0.15, 3.5, 0.15, 0x4a4d52, { windows: 0 })
-      c.box(x - 0.6, 3.5, -0.6, x + 0.6, 4, 0.6, 0xfff1c9, LIGHT)
-    }
+    for (let x = -40; x <= 40; x += 12) lamp(c, x, 0, 3.5, 0, 0.6, 0.15)
   },
   desc: '“中华商业第一街”，百年老字号和霓虹招牌林立，2020 年步行街向东延伸，直通外滩。',
   tip: '夜里霓虹灯全亮，是拍“外滩夜色”滤镜的好地方。'

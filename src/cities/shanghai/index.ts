@@ -8,16 +8,12 @@ import { content } from './content.ts'
 import { en } from './en.ts'
 import { landmarks } from './landmarks.ts'
 import { people } from './people.ts'
-import world from './data/world.json?url'
-import water from './data/water.json?url'
-import parks from './data/parks.json?url'
-import roads from './data/roads.json?url'
-import districts from './data/districts.json?url'
+import worldBin from './data/world.bin?url'
 import metro from './data/metro.json?url'
 
 export default {
   config,
-  data: { world, water, parks, roads, districts, metro },
+  data: { bin: worldBin, metro },
   // 人民广场北侧的绿地（原点在延安高架和南北高架的立交下面，不适合出生）
   spawns: [{ id: 'peoplessquare', name: '人民广场', lat: 31.2325, lon: 121.4712 }],
   buildings,
@@ -30,5 +26,6 @@ export default {
   fireworks: [{ name: '星愿湖烟火', lat: 31.1415, lon: 121.6607, start: '20:30', minutes: 30, spread: 40 }],
   people,
   content,
-  en
+  en,
+  createChunkWorker: () => new Worker(new URL('./chunkWorker.ts', import.meta.url), { type: 'module' })
 } satisfies CityPackage

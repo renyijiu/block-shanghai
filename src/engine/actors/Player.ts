@@ -23,6 +23,8 @@ export const PLAYER = {
 export interface PlayerWorld {
   /** 与水平矩形相交的碰撞盒（含只挡相机的 soft 盒，玩家自己跳过） */
   boxes(x0: number, z0: number, x1: number, z1: number): Box[]
+  /** 可选零分配命中查询（提供时人物头顶检查、相机步进直接走零分配路径） */
+  anyHit?(x0: number, z0: number, x1: number, z1: number, pred: (b: Box) => boolean): boolean
   /** 能不能站在 (x, z)（水面、世界外不能） */
   walkable(x: number, z: number): boolean
 }
@@ -152,7 +154,10 @@ export class Player {
   // 迈上去以后头顶有没有空间
   private headroom(x: number, z: number, y: number, world: PlayerWorld) {
     const r = PLAYER.radius
-    return !world.boxes(x - r, z - r, x + r, z + r).some((b) => !b.soft && b.y0 < y + PLAYER.height && b.y1 > y + 0.01)
+    const top = y + PLAYER.height
+    const bot = y + 0.01
+    if (world.anyHit) return !world.anyHit(x - r, z - r, x + r, z + r, (b) => !b.soft && b.y0 < top && b.y1 > bot)
+    return !world.boxes(x - r, z - r, x + r, z + r).some((b) => !b.soft && b.y0 < top && b.y1 > bot)
   }
 
   /** 脚下最高的支撑面（地面或方块顶） */

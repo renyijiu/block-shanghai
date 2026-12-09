@@ -1,26 +1,35 @@
 // 分块流式加载：按焦点（相机或玩家）位置加载视距内的分块、卸载远处的分块。
-// 每帧建块有时间预算（docs/02 第 5 节），卸载时按 owner 一并释放几何体；
-// 以后的建筑、行道树、碰撞盒、交互点也挂在同一个分块 owner 上
+// - Web Worker 池后台并行生成分块几何与地块，主线程只做轻量 BatchedMesh / InstancedMesh 提交
+// - 所有分块按材质合批进 BatchedMesh（~6–8 次绘制替代数百次）+ 行道树全局 InstancedMesh + 近/远两档 LOD
+// - plan() 仅在位置移动超过阈值或视距变化时重算，静止/局部漫步时零开销
 import * as THREE from 'three/webgpu'
-import { Builder } from '../build/Builder.ts'
-import { chunkSeed, mulberry32, pick } from '../build/random.ts'
-import type { CityBuildings, Place } from '../city.ts'
-import type { MetroData } from '../metro/data.ts'
-import { buildElevatedStation, buildEntrance, buildVent, entranceFootprint, STATION_SIZE } from '../metro/structures.ts'
-import { buildMetroTracks } from '../metro/trackMesh.ts'
-import type { Box, CollisionWorld } from '../geo/CollisionWorld.ts'
+import type { CityBuildings } from '../city.ts'
+import type { CollisionWorld } from '../geo/CollisionWorld.ts'
 import type { Projection } from '../geo/projection.ts'
+import type { MetroData } from '../metro/data.ts'
+import type { Season } from '../sky/weather.ts'
+import { nameOf, tr } from '../../i18n/core.ts'
+import { ChunkBatcher } from './ChunkBatcher.ts'
+import { buildChunkData, buildLineColorMap, elevatedStations, inPierFreeZones, type ChunkBuildEnv, type ChunkBuildResult, type PierFreeZone } from './chunkBuild.ts'
 import { CHUNK_SIZE, chunkKey } from './chunks.ts'
-import { buildAreas, buildElevated, buildGroundRoads, type GeometryData } from './chunkMesh.ts'
-import type { RoadInfo, RoadPiece } from './data.ts'
+import type { WorkerBuildMsg, WorkerInitMsg, WorkerOutMsg } from './chunkWorkerHost.ts'
 import type { DistrictIndex } from './districts.ts'
 import type { InteractPoint, InteractRegistry } from './interact.ts'
-import { blockedByRoad, findLots, overlapsObstacle, streetTreeSpots, type Lot, type LotInputs } from './lots.ts'
-import { WORLD_COLORS, type WorldMaterials } from './materials.ts'
-import { isWater } from './queries.ts'
-import type { Season } from '../sky/weather.ts'
+import type { Lot } from './lots.ts'
+import type { WorldMaterials } from './materials.ts'
+import { TreeInstancer } from './TreeInstancer.ts'
 import type { WorldData } from './WorldData.ts'
-import { nameOf, tr } from '../../i18n/core.ts'
+
+export { elevatedStations }
+
+/** 超过此距离的分块使用远景 LOD（跳过行道树与小桥护栏），滞回区间避免反复切换 */
+const LOD_FAR = 560
+const LOD_UPGRADE = 500
+const LOD_DOWNGRADE = 640
+/** 焦点移动超过此距离才重算分块队列 */
+const PLAN_MOVE = 16
+/** 并行 Worker 数量（兼顾多核预建加速与手机内存占用） */
+const WORKER_COUNT = 2
 
 /** 生成分块需要的外部依赖 */
 export interface ChunkContext {
@@ -38,70 +47,157 @@ export interface ChunkContext {
   season: () => Season
   /** 这个位置不立高架桥墩（景点自己撑着桥面） */
   pierFree?: (x: number, z: number) => boolean
+  /** 可序列化的无桥墩区域（传给 Web Worker 使用） */
+  pierFreeZones?: PierFreeZone[]
+  /** 可选分块生成 Worker 工厂；不支持 Worker 的环境自动回退主线程同步构建 */
+  createChunkWorker?: () => Worker
 }
-
-/**
- * 车站的高架站台按位置分组，合成一座车站：共线（如 3/4 号线）的两条线分别取了上下行的停靠点，
- * 相距几十格、方向相反，其实是同一座站。45 格内、方向平行（同向或反向）的合并，位置取平均
- */
-export function elevatedStations(metro: MetroData, si: number) {
-  const groups: { x: number; z: number; angle: number; h: number; lines: string[]; n: number }[] = []
-  for (const p of metro.stations[si]!.platforms) {
-    if (p.structure !== 'viaduct') continue
-    const g = groups.find((g) => Math.hypot(g.x - p.pos[0], g.z - p.pos[1]) < 45 && Math.abs(Math.sin(g.angle - p.angle)) < 0.3)
-    if (g) {
-      g.x = (g.x * g.n + p.pos[0]) / (g.n + 1)
-      g.z = (g.z * g.n + p.pos[1]) / (g.n + 1)
-      g.n++
-      g.lines.push(p.line)
-    } else groups.push({ x: p.pos[0], z: p.pos[1], angle: p.angle, h: p.h, lines: [p.line], n: 1 })
-  }
-  return groups
-}
-
-const hexColor = (c: string) => Number.parseInt(c.slice(1), 16)
-
-/** 地铁高架、地面轨道在地块避让里当作一条 9 格宽的路 */
-const METRO_CORRIDOR: RoadInfo = { name: '', class: 'secondary', width: 9, level: 0, bridge: false }
 
 export interface ChunkManagerOptions {
   /** 加载半径（格），一般等于视距 */
   radius: number
-  /** 每帧建块的时间预算（毫秒） */
+  /** 每帧建块 / 提交的时间预算（毫秒） */
   budgetMs: number
 }
 
-interface Chunk {
+interface LoadedChunk {
   key: string
-  group: THREE.Group
+  cx: number
+  cz: number
+  lod: 0 | 1
 }
 
-function toGeometry(d: GeometryData) {
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(d.position, 3))
-  g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3))
-  g.setAttribute('color', new THREE.BufferAttribute(d.color, 3))
-  if (d.win) g.setAttribute('win', new THREE.BufferAttribute(d.win, 1))
-  g.setIndex(new THREE.BufferAttribute(d.index, 1))
-  g.computeBoundingSphere()
-  return g
+interface QueueItem {
+  key: string
+  cx: number
+  cz: number
+  lod: 0 | 1
+  d: number
+}
+
+interface WorkerSlot {
+  worker: Worker
+  busy: number
 }
 
 export class ChunkManager {
   readonly root = new THREE.Group()
-  private readonly loaded = new Map<string, Chunk>()
+  private readonly loaded = new Map<string, LoadedChunk>()
   private readonly ctx: ChunkContext
   private readonly data: WorldData
-  private readonly materials: WorldMaterials
+  private readonly env: ChunkBuildEnv
+  private readonly batches: {
+    parks: ChunkBatcher
+    water: ChunkBatcher
+    roads: ChunkBatcher
+    elevated: ChunkBatcher
+    buildings: ChunkBatcher
+    glass: ChunkBatcher
+  }
+  private readonly trees = new TreeInstancer()
   private opts: ChunkManagerOptions
-  private queue: { cx: number; cz: number; d: number }[] = []
+  private queue: QueueItem[] = []
+  private lastPlanX = Infinity
+  private lastPlanZ = Infinity
+  private lastPlanR = -1
+
+  // Worker 池状态
+  private readonly workers: WorkerSlot[] = []
+  /** key → 在途请求 id 与目标 lod */
+  private readonly inFlight = new Map<string, { id: number; lod: 0 | 1 }>()
+  private readonly completed: { id: number; key: string; ms: number; result: ChunkBuildResult }[] = []
+  private nextJobId = 1
+  private prebuildWake: (() => void) | null = null
+  private disposed = false
 
   constructor(ctx: ChunkContext, opts: ChunkManagerOptions) {
     this.ctx = ctx
     this.data = ctx.data
-    this.materials = ctx.materials
     this.opts = opts
     this.root.name = 'chunks'
+
+    const landmarkObstacles = ctx.landmarks.map((l) => ({ x0: l.x0 - 2, z0: l.z0 - 2, x1: l.x1 + 2, z1: l.z1 + 2 }))
+    const zones = ctx.pierFreeZones ?? []
+    this.env = {
+      data: ctx.data,
+      buildings: ctx.buildings,
+      districts: ctx.districts,
+      proj: ctx.proj,
+      metro: ctx.metro,
+      lineColors: buildLineColorMap(ctx.metro),
+      landmarkObstacles,
+      pierFree: ctx.pierFree ?? (zones.length ? (x, z) => inPierFreeZones(zones, x, z) : undefined)
+    }
+
+    const m = ctx.materials
+    this.batches = {
+      parks: new ChunkBatcher('parks', m.parks, { maxInstances: 160, maxVertices: 32768, maxIndices: 65536, sortObjects: false }),
+      water: new ChunkBatcher('water', m.water, { maxInstances: 160, maxVertices: 32768, maxIndices: 65536, sortObjects: false }),
+      roads: new ChunkBatcher('roads', m.roads, { maxInstances: 160, maxVertices: 131072, maxIndices: 262144, sortObjects: false }),
+      elevated: new ChunkBatcher('elevated', m.elevated, { maxInstances: 160, maxVertices: 131072, maxIndices: 262144, sortObjects: true }),
+      buildings: new ChunkBatcher('buildings', m.buildings, { maxInstances: 160, maxVertices: 327680, maxIndices: 524288, sortObjects: true }),
+      glass: new ChunkBatcher('glass', m.glass, { maxInstances: 160, maxVertices: 65536, maxIndices: 131072, sortObjects: true })
+    }
+    this.root.add(
+      this.batches.parks.root,
+      this.batches.water.root,
+      this.batches.roads.root,
+      this.batches.elevated.root,
+      this.batches.buildings.root,
+      this.batches.glass.root,
+      this.trees.root
+    )
+
+    if (ctx.createChunkWorker && typeof Worker !== 'undefined') {
+      this.initWorkers(ctx.createChunkWorker, landmarkObstacles, zones)
+    }
+  }
+
+  private initWorkers(factory: () => Worker, landmarkObstacles: Lot[], pierFreeZones: PierFreeZone[]) {
+    const count = Math.min(WORKER_COUNT, Math.max(1, (typeof navigator !== 'undefined' && navigator.hardwareConcurrency ? navigator.hardwareConcurrency - 1 : 2)))
+    for (let i = 0; i < count; i++) {
+      let w: Worker
+      try {
+        w = factory()
+      } catch {
+        break
+      }
+      const slot: WorkerSlot = { worker: w, busy: 0 }
+      w.addEventListener('message', (ev: MessageEvent<WorkerOutMsg>) => {
+        if (this.disposed) return
+        slot.busy = Math.max(0, slot.busy - 1)
+        const msg = ev.data
+        if (msg.type !== 'built') return
+        const key = chunkKey(msg.result.cx, msg.result.cz)
+        const pending = this.inFlight.get(key)
+        if (!pending || pending.id !== msg.id) return
+        this.inFlight.delete(key)
+        this.completed.push({ id: msg.id, key, ms: msg.ms, result: msg.result })
+        this.prebuildWake?.()
+      })
+      w.addEventListener('error', () => {
+        if (this.disposed) return
+        // Worker 异常时自动回退主线程同步构建，避免卡死加载流程
+        for (const s of this.workers) s.worker.terminate()
+        this.workers.length = 0
+        this.inFlight.clear()
+        this.lastPlanR = -1
+        this.prebuildWake?.()
+      })
+      const worldBin = this.data.rawBinary ? this.data.rawBinary.slice(0) : null
+      const init: WorkerInitMsg = {
+        type: 'init',
+        worldBin,
+        worldLayers: worldBin
+          ? null
+          : { meta: this.data.meta, water: this.data.water, parks: this.data.parks, roads: this.data.roads, districts: this.data.districts },
+        metro: this.ctx.metro,
+        landmarkObstacles,
+        pierFreeZones
+      }
+      w.postMessage(init, worldBin ? [worldBin] : [])
+      this.workers.push(slot)
+    }
   }
 
   get loadedCount() {
@@ -109,32 +205,83 @@ export class ChunkManager {
   }
 
   get pendingCount() {
-    return this.queue.length
+    return this.queue.length + this.inFlight.size + this.completed.length
   }
 
   /** 建块耗时（毫秒）：最近 60 个分块的平均值和最大值 */
   readonly buildMs: number[] = []
 
   setRadius(radius: number) {
+    if (this.opts.radius === radius) return
     this.opts = { ...this.opts, radius }
+    this.lastPlanR = -1
   }
 
-  /** 每帧调用：更新需要的分块集合，在预算内建块 */
+  /** 每帧调用：必要时更新分块队列，在预算内派发 / 提交分块 */
   update(x: number, z: number, budgetMs = this.opts.budgetMs) {
-    this.plan(x, z)
+    const dx = x - this.lastPlanX
+    const dz = z - this.lastPlanZ
+    if (this.lastPlanR !== this.opts.radius || dx * dx + dz * dz > PLAN_MOVE * PLAN_MOVE) {
+      this.plan(x, z)
+    }
     const t0 = performance.now()
+    if (this.workers.length) {
+      // 提交已完成的 Worker 结果（每块主线程仅 ~0.1–0.4ms）
+      while (this.completed.length && performance.now() - t0 < budgetMs) {
+        const done = this.completed.shift()!
+        this.commit(done.result, done.ms)
+      }
+      this.pumpWorkers(2)
+      return
+    }
     while (this.queue.length && performance.now() - t0 < budgetMs) {
-      const { cx, cz } = this.queue.shift()!
-      this.build(cx, cz)
+      const item = this.queue.shift()!
+      this.buildSync(item.cx, item.cz, item.lod)
     }
   }
 
-  /** 出生、传送时：把焦点周围的分块一次建完（分批让出主线程，报告进度） */
+  /** 出生、传送时：把焦点周围的分块一次建完（Worker 池并行构建，同步路径分批让出主线程） */
   async prebuild(x: number, z: number, onProgress?: (done: number, total: number) => void) {
     this.plan(x, z)
-    const total = this.queue.length
-    while (this.queue.length) {
-      this.update(x, z, 30)
+    const total = this.pendingCount
+    if (!total) {
+      this.buildMs.length = 0
+      return
+    }
+    if (this.workers.length) {
+      while (this.workers.length && (this.queue.length || this.inFlight.size || this.completed.length) && !this.disposed) {
+        this.pumpWorkers(4)
+        const t0 = performance.now()
+        while (this.completed.length && performance.now() - t0 < 24) {
+          const done = this.completed.shift()!
+          this.commit(done.result, done.ms)
+        }
+        onProgress?.(Math.max(0, total - this.pendingCount), total)
+        if (!this.workers.length || (!this.queue.length && !this.inFlight.size && !this.completed.length)) break
+        if (!this.completed.length) {
+          await new Promise<void>((resolve) => {
+            this.prebuildWake = () => {
+              this.prebuildWake = null
+              resolve()
+            }
+          })
+        } else {
+          await new Promise((r) => setTimeout(r, 0))
+        }
+      }
+      if (!this.workers.length && !this.disposed) {
+        this.plan(x, z)
+      } else {
+        this.buildMs.length = 0
+        return
+      }
+    }
+    while (this.queue.length && !this.disposed) {
+      const t0 = performance.now()
+      while (this.queue.length && performance.now() - t0 < 30) {
+        const item = this.queue.shift()!
+        this.buildSync(item.cx, item.cz, item.lod)
+      }
       onProgress?.(total - this.queue.length, total)
       await new Promise((r) => setTimeout(r, 0))
     }
@@ -142,179 +289,166 @@ export class ChunkManager {
     this.buildMs.length = 0
   }
 
+  private pumpWorkers(maxPerWorker: number) {
+    if (!this.queue.length) return
+    const season = this.ctx.season()
+    for (;;) {
+      if (!this.queue.length) break
+      // 选当前负载最低的 Worker
+      let best: WorkerSlot | null = null
+      for (let i = 0; i < this.workers.length; i++) {
+        const s = this.workers[i]!
+        if (s.busy < maxPerWorker && (!best || s.busy < best.busy)) best = s
+      }
+      if (!best) break
+      const item = this.queue.shift()!
+      const cur = this.loaded.get(item.key)
+      if (cur && cur.lod === item.lod) continue
+      const existing = this.inFlight.get(item.key)
+      if (existing && existing.lod === item.lod) continue
+      const id = this.nextJobId++
+      this.inFlight.set(item.key, { id, lod: item.lod })
+      best.busy++
+      const msg: WorkerBuildMsg = { type: 'build', id, cx: item.cx, cz: item.cz, lod: item.lod, season }
+      best.worker.postMessage(msg)
+    }
+  }
+
   private plan(x: number, z: number) {
+    this.lastPlanX = x
+    this.lastPlanZ = z
+    this.lastPlanR = this.opts.radius
     const r = this.opts.radius
     const keep = r + CHUNK_SIZE // 卸载留一圈余量，来回走动时不反复建拆
+    const keep2 = keep * keep
+    const r2 = r * r
     const fx = x / CHUNK_SIZE - 0.5
     const fz = z / CHUNK_SIZE - 0.5
-    // 卸载
-    for (const [key, c] of this.loaded) {
-      const [cx, cz] = key.split(',').map(Number) as [number, number]
-      if (Math.hypot(cx - fx, cz - fz) * CHUNK_SIZE > keep) this.unload(c)
+    // 卸载超距分块
+    for (const c of this.loaded.values()) {
+      const dx = (c.cx - fx) * CHUNK_SIZE
+      const dz = (c.cz - fz) * CHUNK_SIZE
+      if (dx * dx + dz * dz > keep2) this.unload(c)
     }
-    // 需要建的分块，近的先建
+    // 取消已经跑出视距的在途任务与已完成未提交结果
+    for (const [k] of this.inFlight) {
+      const comma = k.indexOf(',')
+      const cx = Number(k.slice(0, comma))
+      const cz = Number(k.slice(comma + 1))
+      const dx = (cx - fx) * CHUNK_SIZE
+      const dz = (cz - fz) * CHUNK_SIZE
+      if (dx * dx + dz * dz > keep2) this.inFlight.delete(k)
+    }
+    for (let i = this.completed.length - 1; i >= 0; i--) {
+      const c = this.completed[i]!.result
+      const dx = (c.cx - fx) * CHUNK_SIZE
+      const dz = (c.cz - fz) * CHUNK_SIZE
+      if (dx * dx + dz * dz > keep2) this.completed.splice(i, 1)
+    }
+    // 需要建或需要升降级 LOD 的分块，近的先建
     const n = Math.ceil(r / CHUNK_SIZE) + 1
     const ccx = Math.floor(x / CHUNK_SIZE)
     const ccz = Math.floor(z / CHUNK_SIZE)
-    const queue: typeof this.queue = []
+    const queue: QueueItem[] = []
     for (let cx = ccx - n; cx <= ccx + n; cx++) {
       for (let cz = ccz - n; cz <= ccz + n; cz++) {
-        const d = Math.hypot(cx - fx, cz - fz) * CHUNK_SIZE
-        if (d > r || this.loaded.has(chunkKey(cx, cz)) || !this.data.inBounds(cx, cz)) continue
-        queue.push({ cx, cz, d })
+        if (!this.data.inBounds(cx, cz)) continue
+        const dx = (cx - fx) * CHUNK_SIZE
+        const dz = (cz - fz) * CHUNK_SIZE
+        const d2 = dx * dx + dz * dz
+        if (d2 > r2) continue
+        const d = Math.sqrt(d2)
+        const key = chunkKey(cx, cz)
+        const existing = this.loaded.get(key)
+        let lod: 0 | 1
+        if (existing) {
+          // 滞回区间：近→远 640，远→近 500，避免在边界反复重绘
+          if (existing.lod === 1 && d <= LOD_UPGRADE) lod = 0
+          else if (existing.lod === 0 && d >= LOD_DOWNGRADE) lod = 1
+          else continue
+        } else {
+          lod = d <= LOD_FAR ? 0 : 1
+        }
+        const fly = this.inFlight.get(key)
+        if (fly && fly.lod === lod) continue
+        if (this.completed.some((c) => c.key === key && c.result.lod === lod)) continue
+        queue.push({ key, cx, cz, lod, d })
       }
     }
     queue.sort((a, b) => a.d - b.d)
     this.queue = queue
   }
 
-  private build(cx: number, cz: number) {
+  private buildSync(cx: number, cz: number, lod: 0 | 1) {
     const key = chunkKey(cx, cz)
-    if (this.loaded.has(key)) return
+    const cur = this.loaded.get(key)
+    if (cur && cur.lod === lod) return
     const t0 = performance.now()
-    const src = this.data.chunk(key)
-    const roads = this.data.roads.roads
-    const group = new THREE.Group()
-    group.name = `chunk ${key}`
-    const add = (d: GeometryData | null, material: THREE.Material, name: string) => {
-      if (!d) return
-      const mesh = new THREE.Mesh(toGeometry(d), material)
-      mesh.name = name
-      mesh.matrixAutoUpdate = false
-      group.add(mesh)
+    const result = buildChunkData(cx, cz, lod, this.ctx.season(), this.env)
+    this.commit(result, performance.now() - t0)
+  }
+
+  private commit(r: ChunkBuildResult, workerMs: number) {
+    const key = chunkKey(r.cx, r.cz)
+    const prev = this.loaded.get(key)
+    if (prev) {
+      this.ctx.collision.removeOwner(key)
+      this.ctx.interact.removeOwner(key)
     }
-    add(buildAreas(src.parks, 0.02, WORLD_COLORS.parks, WORLD_COLORS.park), this.materials.parks, 'parks')
-    add(buildAreas(src.water, 0.03, {}, 0xffffff), this.materials.water, 'water')
-    add(buildGroundRoads(src.roads, roads, (x, z) => isWater(this.data, x, z)), this.materials.roads, 'roads')
-    const piers: Box[] = []
-    add(buildElevated(src.roads, roads, piers, this.ctx.pierFree), this.materials.elevated, 'elevated')
+    this.batches.parks.set(key, r.parks)
+    this.batches.water.set(key, r.water)
+    this.batches.roads.set(key, r.roads)
+    this.batches.elevated.set(key, r.elevated)
+    this.batches.buildings.set(key, r.buildings)
+    this.batches.glass.set(key, r.glass)
+    this.trees.set(key, r.treeBoxes)
+    this.ctx.collision.add(key, r.colliders)
     const metro = this.ctx.metro
-    const mc = metro?.chunks[key]
-    if (metro && mc?.tracks.length) {
-      const color = (id: string) => hexColor(metro.lines.find((l) => l.id === id)?.color ?? '#888888')
-      add(buildMetroTracks(mc.tracks, metro.tracks, color, piers), this.materials.elevated, 'metro')
+    if (metro && r.entrances.length) {
+      const points: InteractPoint[] = new Array(r.entrances.length)
+      for (let i = 0; i < r.entrances.length; i++) {
+        const e = r.entrances[i]!
+        const ent = metro.entrances[e]!
+        const st = metro.stations[ent.station]!
+        const exit = ent.ref ? tr('{ref} 号口', { ref: ent.ref }) : tr('出入口')
+        points[i] = { x: ent.pos[0], z: ent.pos[1], r: 5, label: tr('{station}站 · {exit}', { station: nameOf(st), exit }), action: '进站', kind: 'metro', station: ent.station, entrance: e }
+      }
+      this.ctx.interact.add(key, points)
     }
-    const built = this.buildCity(cx, cz, src.roads)
-    add(built.solid, this.materials.buildings, 'buildings')
-    add(built.glass, this.materials.glass, 'glass')
-    this.ctx.collision.add(key, [...built.colliders, ...piers])
-    this.root.add(group)
-    this.loaded.set(key, { key, group })
-    this.buildMs.push(performance.now() - t0)
+    this.loaded.set(key, { key, cx: r.cx, cz: r.cz, lod: r.lod })
+    this.buildMs.push(workerMs)
     if (this.buildMs.length > 60) this.buildMs.shift()
   }
 
-  /** 地块上盖房子、路边种树（城市包决定风格和树种） */
-  private buildCity(cx: number, cz: number, own: RoadPiece[]) {
-    const { buildings, data, metro } = this.ctx
-    const key = chunkKey(cx, cz)
-    const roadsNear: RoadPiece[] = []
-    const roadInfo = [...data.roads.roads, METRO_CORRIDOR]
-    const obstacles: Lot[] = this.ctx.landmarks.map((l) => ({ x0: l.x0 - 2, z0: l.z0 - 2, x1: l.x1 + 2, z1: l.z1 + 2 }))
-    for (let dx = -1; dx <= 1; dx++) {
-      for (let dz = -1; dz <= 1; dz++) {
-        const k = chunkKey(cx + dx, cz + dz)
-        roadsNear.push(...(data.roads.chunks[k] ?? []))
-        // 地上的地铁轨道（高架、地面段、坡道）也要避让
-        for (const [, pts] of metro?.chunks[k]?.tracks ?? []) if (pts.some((v, i) => i % 3 === 2 && v > 0.5)) roadsNear.push([roadInfo.length - 1, pts])
-        for (const e of metro?.chunks[k]?.entrances ?? []) {
-          const f = entranceFootprint(metro!, e)
-          obstacles.push({ x0: f.x0 - 1, z0: f.z0 - 1, x1: f.x1 + 1, z1: f.z1 + 1 })
-        }
-        // 高架车站的占地（取外接矩形）
-        for (const si of metro?.chunks[k]?.stations ?? []) {
-          for (const st of elevatedStations(metro!, si)) {
-            const r = STATION_SIZE.len / 2 + 2
-            obstacles.push({ x0: st.x - r, z0: st.z - r, x1: st.x + r, z1: st.z + r })
-          }
-        }
-      }
-    }
-    const src = data.chunk(key)
-    const inputs: LotInputs = { roads: roadsNear, roadInfo, water: src.water, parks: src.parks, obstacles }
-    const b = new Builder()
-    const rng = mulberry32(chunkSeed(cx, cz))
-    const points: InteractPoint[] = []
-    if (metro) this.buildMetroSurface(b, cx, cz, inputs, points)
-    // 位置信息（所在区、经纬度）按 24 格网格缓存：同一格里的地块和树共用，省掉大量点在多边形内的判断
-    const places = new Map<string, Place>()
-    const placeAt = (x: number, z: number) => {
-      const k = `${Math.floor(x / 24)},${Math.floor(z / 24)}`
-      return places.get(k) ?? places.set(k, this.placeAt(x, z)).get(k)!
-    }
-    for (const lot of findLots(cx, cz, CHUNK_SIZE, inputs)) {
-      const mix = buildings.mixAt(placeAt((lot.x0 + lot.x1) / 2, (lot.z0 + lot.z1) / 2))
-      const style = mix && pick(mix, rng)
-      if (style) buildings.styles[style]?.(b, lot, rng, this.ctx.season())
-    }
-    for (const t of streetTreeSpots(own, inputs, buildings.treeSpacing)) {
-      const mix = buildings.treeMixAt(placeAt(t.x, t.z))
-      const species = mix && pick(mix, rng)
-      if (species) buildings.trees[species]?.(b, t.x, t.z, rng, this.ctx.season())
-    }
-    this.ctx.interact.add(key, points)
-    return b.build()
-  }
-
-  /** 地铁口（带交互点）、地下站的风亭；风亭的位置也加进避让，后面盖房子时让开 */
-  private buildMetroSurface(b: Builder, cx: number, cz: number, inputs: LotInputs, points: InteractPoint[]) {
-    const metro = this.ctx.metro!
-    const mc = metro.chunks[chunkKey(cx, cz)]
-    if (!mc) return
-    for (const e of mc.entrances) {
-      const ent = metro.entrances[e]!
-      const st = metro.stations[ent.station]!
-      buildEntrance(b, entranceFootprint(metro, e))
-      const exit = ent.ref ? tr('{ref} 号口', { ref: ent.ref }) : tr('出入口')
-      points.push({ x: ent.pos[0], z: ent.pos[1], r: 5, label: tr('{station}站 · {exit}', { station: nameOf(st), exit }), action: '进站', kind: 'metro', station: ent.station, entrance: e })
-    }
-    const color = (id: string) => hexColor(metro.lines.find((l) => l.id === id)?.color ?? '#888888')
-    for (const si of mc.stations) {
-      // 高架车站：建在站台所在的分块
-      for (const es of elevatedStations(metro, si)) {
-        if (Math.floor(es.x / CHUNK_SIZE) !== cx || Math.floor(es.z / CHUNK_SIZE) !== cz) continue
-        buildElevatedStation(b, es.x, es.z, es.angle, es.h, es.lines.map(color))
-      }
-    }
-    for (const si of mc.stations) {
-      const st = metro.stations[si]!
-      // 风亭只建在站点所在的分块，且只给全地下的车站
-      if (Math.floor(st.pos[0] / CHUNK_SIZE) !== cx || Math.floor(st.pos[1] / CHUNK_SIZE) !== cz) continue
-      if (st.platforms.some((p) => p.structure !== 'tunnel')) continue
-      const rng = mulberry32(chunkSeed(cx, cz) ^ Math.imul(si, 2654435761))
-      let placed = 0
-      for (let k = 0; k < 8 && placed < 2; k++) {
-        const a = rng() * Math.PI * 2
-        const d = 14 + rng() * 18
-        const x = st.pos[0] + Math.cos(a) * d
-        const z = st.pos[1] + Math.sin(a) * d
-        const r = { x0: x - 1.5, z0: z - 1, x1: x + 1.5, z1: z + 1 }
-        if (Math.floor(x / CHUNK_SIZE) !== cx || Math.floor(z / CHUNK_SIZE) !== cz) continue
-        if (overlapsObstacle(r, inputs) || blockedByRoad(r, inputs, 1) || isWater(this.ctx.data, x, z)) continue
-        buildVent(b, r)
-        inputs.obstacles!.push({ x0: r.x0 - 1, z0: r.z0 - 1, x1: r.x1 + 1, z1: r.z1 + 1 })
-        placed++
-      }
-    }
-  }
-
-  private placeAt(x: number, z: number): Place {
-    const { lat, lon } = this.ctx.proj.unproject(x, z)
-    const o = this.ctx.proj.origin
-    const distKm = Math.hypot((lon - o.lon) * 111.32 * Math.cos((o.lat * Math.PI) / 180), (lat - o.lat) * 110.574)
-    return { lat, lon, distKm, district: this.ctx.districts.at(x, z)?.id ?? null }
-  }
-
-  private unload(c: Chunk) {
-    this.ctx.collision.removeOwner(c.key)
-    this.ctx.interact.removeOwner(c.key)
-    for (const o of c.group.children) if (o instanceof THREE.Mesh) o.geometry.dispose()
-    c.group.removeFromParent()
-    this.loaded.delete(c.key)
+  private unload(c: LoadedChunk) {
+    const key = c.key
+    this.ctx.collision.removeOwner(key)
+    this.ctx.interact.removeOwner(key)
+    this.batches.parks.remove(key)
+    this.batches.water.remove(key)
+    this.batches.roads.remove(key)
+    this.batches.elevated.remove(key)
+    this.batches.buildings.remove(key)
+    this.batches.glass.remove(key)
+    this.trees.remove(key)
+    this.loaded.delete(key)
   }
 
   dispose() {
+    this.disposed = true
+    for (const s of this.workers) s.worker.terminate()
+    this.workers.length = 0
+    this.inFlight.clear()
+    this.completed.length = 0
+    this.prebuildWake?.()
     for (const c of [...this.loaded.values()]) this.unload(c)
+    this.batches.parks.dispose()
+    this.batches.water.dispose()
+    this.batches.roads.dispose()
+    this.batches.elevated.dispose()
+    this.batches.buildings.dispose()
+    this.batches.glass.dispose()
+    this.trees.dispose()
     this.queue = []
   }
 }

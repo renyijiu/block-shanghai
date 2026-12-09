@@ -29,7 +29,7 @@ import type { Route } from './metro/network.ts'
 import { Sky } from './sky/Sky.ts'
 import { Precipitation } from './sky/Precipitation.ts'
 import { lookOf, mixLook, SEASON_NAMES, seasonOf, WEATHER_ICONS, WEATHER_NAMES, weatherAt, type Season, type WeatherKind, type WeatherLook } from './sky/weather.ts'
-import { GameClock } from './state/clock.ts'
+import { GameClock, todayKey as today } from './state/clock.ts'
 import { BoatSystem } from './transport/BoatSystem.ts'
 import { BusSystem } from './transport/BusSystem.ts'
 import { Rides } from './transport/Rides.ts'
@@ -50,15 +50,13 @@ export { CHUNK_SIZE }
 
 export type RenderBackend = 'WebGPU' | 'WebGL 2'
 
+const NO_FIREWORKS = new Set<WeatherKind>(['rain', 'plum', 'typhoon', 'snow'])
+const DECK_HIT = (b: { deck?: boolean }) => !!b.deck
+const BUS_BLOCKED_HIT = (b: { soft?: boolean; y0: number; y1: number }) => !b.soft && b.y1 > 0.5 && b.y0 < 6
+
 const SKY = 0x9cc4e4
 /** 自动存档间隔（毫秒） */
 const AUTOSAVE_MS = 10_000
-
-/** 现实日期 YYYY-MM-DD（每日任务按它刷新） */
-const today = () => {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 export interface GameStats {
   fps: number
@@ -160,6 +158,8 @@ export class Game {
   weatherLook: WeatherLook = lookOf('sunny')
   private weatherOverride: WeatherKind | null = null
   private weatherCheck = 0
+  private weekendCheck = 0
+  private isWeekend = false
   private readonly precipitation = new Precipitation()
   readonly interact = new InteractRegistry()
   metro: MetroSystem | null = null
@@ -322,7 +322,9 @@ export class Game {
         interact: this.interact,
         landmarks: [...this.landmarks.footprints, ...this.boats.footprints, ...lifeFootprints(this.city.content, this.landmarks.placed, this.proj), ...this.walks.footprints, ...this.buses.footprints],
         season: () => this.season,
-        pierFree: (x, z) => this.landmarks?.pierFree(x, z) ?? false
+        pierFree: (x, z) => this.landmarks?.pierFree(x, z) ?? false,
+        pierFreeZones: this.landmarks.pierFreeZones,
+        createChunkWorker: this.city.createChunkWorker
       },
       // 手机上每帧少建一点，免得走动时掉帧
       { radius: QUALITY_PRESETS[this.quality].viewDistance, budgetMs: matchMedia('(pointer: coarse)').matches ? 4 : 6 }
@@ -341,9 +343,10 @@ export class Game {
     this.scene.add(this.trains.root)
     this.playerWorld = {
       boxes: (x0, z0, x1, z1) => this.collision.query(x0, z0, x1, z1),
+      anyHit: (x0, z0, x1, z1, pred) => this.collision.anyHit(x0, z0, x1, z1, pred),
       // 九曲桥、江边平台这类架在水上的平台也能走；骑共享单车只能在马路和路边的人行道上
       walkable: (x, z) =>
-        walkable(world, x, z, (px, pz) => this.collision.query(px - 0.01, pz - 0.01, px + 0.01, pz + 0.01).some((b) => b.deck)) && (!this.player.riding || nearGroundRoad(world, x, z, 2.5))
+        walkable(world, x, z, (px, pz) => this.collision.anyHit(px - 0.01, pz - 0.01, px + 0.01, pz + 0.01, DECK_HIT)) && (!this.player.riding || nearGroundRoad(world, x, z, 2.5))
     }
 
     const params = new URLSearchParams(location.search)
@@ -434,6 +437,24 @@ export class Game {
     this.resize()
   }
 
+  /** 把玩家（分块加载焦点）切到 (x, z)，预建周边分块并按需落脚 */
+  async warpTo(x: number, z: number, onProgress?: (done: number, total: number) => void, spawn = true) {
+    if (!this.chunks) return
+    this.traveling = true
+    this.player.pos.set(x, 0, z)
+    this.landmarks?.update(x, z)
+    try {
+      await this.chunks.prebuild(x, z, onProgress)
+      this.landmarks?.update(x, z)
+      if (spawn && this.playerWorld) {
+        this.player.spawn(x, z, this.playerWorld)
+        this.player.model.position.copy(this.player.pos)
+      }
+    } finally {
+      this.traveling = false
+    }
+  }
+
   /**
    * 快速到达（地铁第 1 层，docs/04 第 5 节）：扣票价，按路线的真实运行分钟推进时钟（另加进出站各 2 分钟），
    * 记到访车站，然后在目的站的一个出口出站。onProgress 用于加载界面
@@ -442,11 +463,8 @@ export class Game {
     const metro = this.metro
     if (!metro || !this.playerWorld || !this.chunks) return { ok: false, message: tr('地铁还没准备好') }
     if (this.money < route.fare) return { ok: false, message: tr('余额不足：票价 {fare} 元，钱包里只有 {money} 元', { fare: route.fare, money: this.money }) }
-    // 从站厅的线路图快速到达：先离开站内场景
     if (this.interior?.active) this.exitInterior()
-    const stations = metro.data.stations
-    const dest = stations[route.to]!
-    // 快速到达也按地铁事件记：进站、各段乘车、换乘、出站扣费（docs/04 第 8 节）
+    const dest = metro.data.stations[route.to]!
     const t0 = this.clock.seconds
     this.onMetroEvent({ type: 'metroEnter', station: route.from })
     route.legs.forEach((l, i) => {
@@ -455,22 +473,11 @@ export class Game {
     })
     this.clock.addMinutes(route.minutes + 4)
     this.onMetroEvent({ type: 'metroExit', station: route.to, exit: '', fare: route.fare, trip: { entry: route.from, legs: route.legs } })
-    // 出口：编号最小的那个；没有出入口数据就在车站中心
     const exitIdx = [...dest.exits].sort((a, b) => metro.data.entrances[a]!.ref.localeCompare(metro.data.entrances[b]!.ref, 'zh', { numeric: true }))[0]
     const exit = exitIdx !== undefined ? metro.data.entrances[exitIdx]! : undefined
     if (exitIdx !== undefined) this.onMetroEvent({ type: 'metroLeave', station: route.to, entrance: exitIdx })
     const [x, z] = exit ? exit.pos : dest.pos
-    // 先把玩家（也就是分块加载的焦点）挪到目的地：否则渲染循环还按旧位置加载分块，和预建互相卸载、永远建不完
-    this.traveling = true
-    this.player.pos.set(x, 0, z)
-    this.landmarks?.update(x, z)
-    try {
-      await this.chunks.prebuild(x, z, (d, t) => onProgress?.(tr('前往 {station}站 {d}/{t}', { station: nameOf(dest), d, t })))
-      this.player.spawn(x, z, this.playerWorld)
-      this.player.model.position.copy(this.player.pos)
-    } finally {
-      this.traveling = false
-    }
+    await this.warpTo(x, z, (d, t) => onProgress?.(tr('前往 {station}站 {d}/{t}', { station: nameOf(dest), d, t })))
     this.saveNow()
     const exitName = exit?.ref ? tr(' {ref} 号口', { ref: exit.ref }) : ''
     return { ok: true, message: tr('到达 {station}站{exit} · 用时 {m} 分钟 · {fare} 元', { station: nameOf(dest), exit: exitName, m: Math.round(route.minutes), fare: route.fare }) }
@@ -664,17 +671,7 @@ export class Game {
     const st = metro.data.stations[e.station]!
     this.exitInterior()
     this.onMetroEvent({ type: 'metroLeave', station: e.station, entrance })
-    const [x, z] = e.pos
-    this.traveling = true
-    this.player.pos.set(x, 0, z)
-    try {
-      await this.chunks.prebuild(x, z, (d, t) => onProgress?.(tr('出站 {d}/{t}', { d, t })))
-      this.landmarks?.update(x, z)
-      this.player.spawn(x, z, this.playerWorld)
-      this.player.model.position.copy(this.player.pos)
-    } finally {
-      this.traveling = false
-    }
+    await this.warpTo(e.pos[0], e.pos[1], (d, t) => onProgress?.(tr('出站 {d}/{t}', { d, t })))
     this.saveNow()
     return e.ref ? tr('{station}站 {ref} 号口出站', { station: nameOf(st), ref: e.ref }) : tr('{station}站出站', { station: nameOf(st) })
   }
@@ -695,7 +692,7 @@ export class Game {
         built.add(p.def.id)
         boxes.add(p.def.id, landmarks.colliders(p))
       }
-      return boxes.query(x - 0.3, z - 0.3, x + 0.3, z + 0.3).some((b) => !b.soft && b.y1 > 0.5 && b.y0 < 6)
+      return boxes.anyHit(x - 0.3, z - 0.3, x + 0.3, z + 0.3, BUS_BLOCKED_HIT)
     }
   }
 
@@ -909,13 +906,7 @@ export class Game {
       this.updatePlayer(dt, now)
       it.update(dt)
       if (it.scene) this.renderer.render(it.scene.scene, this.camera)
-      this.photo?.afterRender()
-      this.afterRender?.()
-      this.updateStats(now, this.cityAnchor ?? this.player.pos)
-      if (now - this.savedAt > AUTOSAVE_MS) {
-        this.savedAt = now
-        this.saveNow()
-      }
+      this.finishFrame(now, this.cityAnchor ?? this.player.pos)
       return
     }
     const f = this.devCamera ? this.updateDev(dt) : this.updatePlayer(dt, now)
@@ -926,7 +917,7 @@ export class Game {
     const h = this.clock.daySeconds / 3600
     this.landmarks?.animate(now / 1000, h >= 9 && h < 21.5)
     // 烟火：下雨、下雪、台风天取消
-    const show = this.fireworks?.update(this.clock.daySeconds, !['rain', 'plum', 'typhoon', 'snow'].includes(this.weather), f.x, f.z) ?? null
+    const show = this.fireworks?.update(this.clock.daySeconds, !NO_FIREWORKS.has(this.weather), f.x, f.z) ?? null
     if (show && show !== this.showing && !this.devCamera) this.onShow?.(show)
     this.showing = show
     this.trains?.update(this.clock.seconds, f.x, f.z, QUALITY_PRESETS[this.quality].viewDistance)
@@ -938,17 +929,25 @@ export class Game {
       this.checkQuests()
     }
     if (this.npcs && !this.devCamera && !this.traveling) {
-      const d = new Date()
+      if (now - this.weekendCheck > 60_000 || !this.weekendCheck) {
+        this.weekendCheck = now
+        const day = new Date().getDay()
+        this.isWeekend = day === 0 || day === 6
+      }
       this.npcs.target = QUALITY_PRESETS[this.quality].npcs
       // 拍照模式：附近的人看镜头摆姿势
       this.npcs.pose(this.photoMode ? this.camera.position : null, f.x, f.z)
-      this.npcs.update(dt, f.x, f.z, this.clock.daySeconds / 3600, this.weather, this.weatherLook, d.getDay() === 0 || d.getDay() === 6)
+      this.npcs.update(dt, f.x, f.z, this.clock.daySeconds / 3600, this.weather, this.weatherLook, this.isWeekend)
     }
     this.boats?.update(this.clock.seconds, f.x, f.z, QUALITY_PRESETS[this.quality].viewDistance)
     this.buses?.update(this.clock.seconds, f.x, f.z, QUALITY_PRESETS[this.quality].viewDistance)
     // 地面平面按分块对齐跟随
     this.ground.position.set(Math.round(f.x / CHUNK_SIZE) * CHUNK_SIZE, 0, Math.round(f.z / CHUNK_SIZE) * CHUNK_SIZE)
     this.renderer.render(this.scene, this.camera)
+    this.finishFrame(now, f)
+  }
+
+  private finishFrame(now: number, f: { x: number; z: number }) {
     this.photo?.afterRender()
     this.afterRender?.()
     this.updateStats(now, f)
@@ -1118,24 +1117,12 @@ export class Game {
     removeEventListener('pagehide', this.onPageHide)
     this.stop()
     this.ro.disconnect()
-    this.input.dispose()
-    this.devCamera?.dispose()
-    this.chunks?.dispose()
-    this.trains?.dispose()
-    this.entranceSigns?.dispose()
-    this.fireworks?.dispose()
-    this.landmarks?.dispose()
-    this.boats?.dispose()
-    this.buses?.dispose()
-    this.precipitation.dispose()
-    this.npcs?.dispose()
-    this.walks?.dispose()
-    this.interior?.dispose()
+    for (const s of [
+      this.input, this.devCamera, this.chunks, this.trains, this.entranceSigns, this.fireworks, this.landmarks,
+      this.boats, this.buses, this.precipitation, this.npcs, this.walks, this.interior, this.photo, this.player,
+      this.ground.geometry, this.materials, this.renderer
+    ]) s?.dispose()
     this.album?.close()
-    this.player.dispose()
-    this.ground.geometry.dispose()
-    this.materials.dispose()
-    this.renderer.dispose()
     this.renderer.domElement.remove()
   }
 }

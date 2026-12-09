@@ -50,6 +50,8 @@ export class Sky {
   private fogNear = 500
   private fogFar = 1000
   private readonly gray = new THREE.Color()
+  private readonly c1 = new THREE.Color()
+  private readonly mixed = new THREE.Color()
 
   constructor(scene: THREE.Scene, sun: THREE.DirectionalLight, hemi: THREE.HemisphereLight) {
     this.scene = scene
@@ -65,10 +67,22 @@ export class Sky {
   /** daySec：当天的秒；look：当前天气（阴天压暗、去饱和，雨雾把雾拉近） */
   update(daySec: number, look: WeatherLook = CLEAR) {
     const h = daySec / 3600
-    const s = (this.state = skyAt(h))
+    let i = 0
+    while (i < KEYS.length - 2 && KEYS[i + 1]![0] <= h) i++
+    const [h0, c0, s0, a0] = KEYS[i]!
+    const [h1, c1, s1, a1] = KEYS[i + 1]!
+    const t = Math.min(1, Math.max(0, (h - h0) / (h1 - h0)))
+    const s = this.state
+    s.color.setHex(c0).lerp(this.c1.setHex(c1), t)
+    const ramp = (a: number, b: number) => Math.min(1, Math.max(0, (h - a) / (b - a)))
+    s.sun = s0 + (s1 - s0) * t
+    s.ambient = a0 + (a1 - a0) * t
+    s.night = Math.max(1 - ramp(5.5, 7), ramp(17.8, 19.2))
+    s.lights = ramp(18.25, 18.5) * (1 - ramp(22, 22.25))
+
     const l = s.color.r * 0.3 + s.color.g * 0.59 + s.color.b * 0.11
     this.gray.setRGB(l * 0.92, l * 0.95, l * 1.0)
-    const color = s.color.clone().lerp(this.gray, look.cloud * 0.8)
+    const color = this.mixed.copy(s.color).lerp(this.gray, look.cloud * 0.8)
     ;(this.scene.background as THREE.Color).copy(color)
     const fog = this.scene.fog as THREE.Fog
     fog.color.copy(color)

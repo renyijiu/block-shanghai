@@ -24,24 +24,24 @@
     </div>
 
     <div v-else-if="tab === 'codex'" class="body">
-      <p class="intro">{{ t('走近景点会自动“发现”；拍照时景点在画面里、没被挡住，就会解锁图鉴。外滩、豫园、人民广场的子景点可以单独拍。') }}</p>
+      <p class="ui-intro">{{ t('走近景点会自动“发现”；拍照时景点在画面里、没被挡住，就会解锁图鉴。外滩、豫园、人民广场的子景点可以单独拍。') }}</p>
       <section v-for="g in grades" :key="g.grade">
         <h3>{{ g.title }}</h3>
-        <div class="cards">
-          <div v-for="e in g.items" :key="e.id" class="card" :class="{ locked: !e.found, open: openId === e.id }" @click="openId = openId === e.id ? null : e.id">
+        <div class="ui-cards cards">
+          <div v-for="e in g.items" :key="e.id" class="ui-card card" :class="{ locked: !e.found, open: openId === e.id }" @click="openId = openId === e.id ? null : e.id">
             <div class="pic">
               <img v-if="e.thumb" :src="e.thumb" alt="" />
               <span v-else-if="e.shot">{{ t('照片已删除') }}</span>
               <span v-else-if="e.found">{{ t('📷 还没拍到') }}</span>
               <span v-else class="q">？</span>
             </div>
-            <div class="info">
-              <div class="name">
-                <span class="grade" :class="e.grade">{{ e.grade }}</span>
+            <div class="ui-info">
+              <div class="ui-name">
+                <span class="ui-grade grade" :class="e.grade">{{ e.grade }}</span>
                 {{ e.found ? e.name : '？？？' }}
               </div>
-              <div class="meta">{{ e.district }} · {{ t(e.shot ? '已拍到' : e.found ? '已发现' : '未发现') }}</div>
-              <div v-if="e.subs.length" class="subs">
+              <div class="ui-meta">{{ e.district }} · {{ t(e.shot ? '已拍到' : e.found ? '已发现' : '未发现') }}</div>
+              <div v-if="e.subs.length" class="ui-pills">
                 <span v-for="s in e.subs" :key="s.id" :class="{ done: s.shot }">{{ s.shot ? '✓ ' : '' }}{{ e.found ? s.name : '？？？' }}</span>
               </div>
               <template v-if="openId === e.id && e.found">
@@ -55,8 +55,8 @@
     </div>
 
     <div v-else class="body">
-      <p v-if="!game.album" class="intro">{{ t('这个浏览器不能在本地保存照片（可能是隐私模式），拍的照片不会进相册，图鉴照常解锁。') }}</p>
-      <p v-else-if="!photos.length" class="intro">{{ t('还没有照片。按 P（或点“📷 拍照”）进入拍照模式。') }}</p>
+      <p v-if="!game.album" class="ui-intro">{{ t('这个浏览器不能在本地保存照片（可能是隐私模式），拍的照片不会进相册，图鉴照常解锁。') }}</p>
+      <p v-else-if="!photos.length" class="ui-intro">{{ t('还没有照片。按 P（或点“📷 拍照”）进入拍照模式。') }}</p>
       <div class="grid">
         <div v-for="p in photos" :key="p.id" class="ph" @click="view(p.id)">
           <img :src="p.url" alt="" />
@@ -86,6 +86,7 @@ import MetroCollection from './MetroCollection.vue'
 import QuestPanel from './QuestPanel.vue'
 import { isEn } from '../i18n/core.ts'
 import { t } from '../i18n/index.ts'
+import { useEscape } from './useUi.ts'
 
 export type CodexTab = 'codex' | 'album' | 'metro' | 'life' | 'quests'
 
@@ -166,19 +167,11 @@ async function remove(id: string) {
   await load()
 }
 
-function onKey(e: KeyboardEvent) {
-  if (e.code !== 'Escape') return
-  if (viewer.value) closeViewer()
-  else emit('close')
-}
+useEscape(() => (viewer.value ? closeViewer() : emit('close')))
 
-onMounted(() => {
-  addEventListener('keydown', onKey)
-  void load()
-})
+onMounted(() => void load())
 
 onBeforeUnmount(() => {
-  removeEventListener('keydown', onKey)
   closeViewer()
   for (const u of urls) URL.revokeObjectURL(u)
 })
@@ -231,20 +224,13 @@ onBeforeUnmount(() => {
   padding: 0 max(12px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
 }
 
-.intro {
-  color: #777;
-  font-size: 13px;
-  margin: 4px 0 8px;
-}
-
 h3 {
   margin: 14px 0 8px;
   font-size: 15px;
 }
 
 .cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  --card-min: 260px;
   gap: 10px;
 }
 
@@ -253,13 +239,7 @@ h3 {
   gap: 10px;
   padding: 8px;
   border-radius: 12px;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
   cursor: pointer;
-}
-
-.card.locked {
-  opacity: 0.7;
 }
 
 .pic {
@@ -288,55 +268,8 @@ h3 {
   color: #bbb;
 }
 
-.info {
-  min-width: 0;
-}
-
-.name {
-  font-weight: 700;
-  font-size: 15px;
-}
-
 .grade {
-  display: inline-block;
-  padding: 0 5px;
   margin-right: 2px;
-  border-radius: 4px;
-  font-size: 12px;
-  background: #ddd;
-}
-
-.grade.S {
-  background: #ffd23a;
-}
-
-.grade.A {
-  background: #9fd8ff;
-}
-
-.meta {
-  color: #888;
-  font-size: 12px;
-}
-
-.subs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.subs span {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: #eee;
-  color: #888;
-  font-size: 12px;
-}
-
-.subs span.done {
-  background: #dff3e0;
-  color: #2e7d32;
 }
 
 .desc {

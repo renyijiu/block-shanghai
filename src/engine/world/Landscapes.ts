@@ -2,12 +2,13 @@
 // 范围不大，开局建一次（不按分块），草坪比地面高一点、比公园和水面低，树干登记碰撞、树冠只挡相机
 import * as THREE from 'three/webgpu'
 import { Builder } from '../build/Builder.ts'
+import { toMesh } from '../build/mesh.ts'
 import { mulberry32 } from '../build/random.ts'
 import type { LandscapeDef } from '../city.ts'
 import type { CollisionWorld } from '../geo/CollisionWorld.ts'
 import type { Projection } from '../geo/projection.ts'
-import { toMesh } from '../landmarks/LandmarkManager.ts'
 import { buildAreas } from './chunkMesh.ts'
+import { pointInFlatRing } from './districts.ts'
 import type { Lot } from './lots.ts'
 import type { WorldMaterials } from './materials.ts'
 import { isWater, nearestGroundRoad } from './queries.ts'
@@ -16,16 +17,6 @@ import type { WorldData } from './WorldData.ts'
 /** 树离马路至少多远（格）：马路边的地块归程序化建筑，树种在里面 */
 const ROAD_GAP = 26
 const CROWNS = [0x3f7d3a, 0x4f8f3a, 0x5b9a46, 0x467f3c]
-
-/** 点在多边形（扁平 [x, z, ...]）里 */
-function inside(x: number, z: number, ring: number[]) {
-  let hit = false
-  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-    const [xi, zi, xj, zj] = [ring[i]!, ring[i + 1]!, ring[j]!, ring[j + 1]!]
-    if (zi > z !== zj > z && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) hit = !hit
-  }
-  return hit
-}
 
 export function buildLandscapes(defs: LandscapeDef[], proj: Projection, world: WorldData, avoid: Lot[], materials: WorldMaterials, collision: CollisionWorld): THREE.Group {
   const root = new THREE.Group()
@@ -36,7 +27,7 @@ export function buildLandscapes(defs: LandscapeDef[], proj: Projection, world: W
       return [p.x, p.z]
     })
     const lawn = buildAreas([{ kind: 'lawn', polygon: [ring] }], 0.012, {}, def.lawn)
-    const lawnMesh = toMesh(lawn, materials.parks, `${def.name} lawn`)
+    const lawnMesh = toMesh(lawn, materials.parks, `${def.name} lawn`, true)
     if (lawnMesh) root.add(lawnMesh)
     // 树：按网格撒点、随机挪一点，跳过水面、马路边、景点和码头
     const xs = ring.filter((_, i) => i % 2 === 0)
@@ -48,7 +39,7 @@ export function buildLandscapes(defs: LandscapeDef[], proj: Projection, world: W
       for (let z = Math.min(...zs); z < Math.max(...zs); z += step) {
         const tx = x + (rng() - 0.5) * step * 0.8
         const tz = z + (rng() - 0.5) * step * 0.8
-        if (rng() > def.treeDensity || !inside(tx, tz, ring) || isWater(world, tx, tz)) continue
+        if (rng() > def.treeDensity || !pointInFlatRing(tx, tz, ring) || isWater(world, tx, tz)) continue
         if (avoid.some((l) => tx > l.x0 - 3 && tx < l.x1 + 3 && tz > l.z0 - 3 && tz < l.z1 + 3)) continue
         const road = nearestGroundRoad(world, tx, tz, ROAD_GAP + 8)
         if (road && road.edge < ROAD_GAP) continue
@@ -65,7 +56,7 @@ export function buildLandscapes(defs: LandscapeDef[], proj: Projection, world: W
         }
       }
     const trees = b.build()
-    const treeMesh = toMesh(trees.solid, materials.buildings, `${def.name} trees`)
+    const treeMesh = toMesh(trees.solid, materials.buildings, `${def.name} trees`, true)
     if (treeMesh) root.add(treeMesh)
     collision.add(`landscape:${def.name}`, trees.colliders)
   }

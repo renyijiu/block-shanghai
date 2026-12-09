@@ -2,9 +2,10 @@
 import * as THREE from 'three/webgpu'
 import { Builder } from '../build/Builder.ts'
 import { GeoBuilder, rgb } from '../build/geometry.ts'
+import { toMesh } from '../build/mesh.ts'
 import type { BusLineDef } from '../city.ts'
 import type { Projection } from '../geo/projection.ts'
-import { toMesh } from '../landmarks/LandmarkManager.ts'
+import { parseClock } from '../state/clock.ts'
 import type { InteractPoint, InteractRegistry } from '../world/interact.ts'
 import type { Lot } from '../world/lots.ts'
 import type { WorldMaterials } from '../world/materials.ts'
@@ -12,12 +13,8 @@ import { nearestGroundRoad } from '../world/queries.ts'
 import type { WorldData } from '../world/WorldData.ts'
 import { Polyline } from './boats.ts'
 import { busesAt, busPose, nextBus, placeStop, tripTime, type BusLine } from './buses.ts'
+import { seatWorldPose, VehiclePool, type PooledVehicle } from './VehiclePool.ts'
 import { tr } from '../../i18n/core.ts'
-
-const parseClock = (s: string) => {
-  const [h, m] = s.split(':').map(Number)
-  return h! * 3600 + m! * 60
-}
 
 /** 坐在二层敞篷上的位置（局部：x 朝车头、y 二层地板高度） */
 const SEAT = [-1.5, 2.9, 0.5] as const
@@ -70,8 +67,7 @@ export class BusSystem {
   readonly stops: BusStop[] = []
   /** 站牌占地：程序化建筑避开 */
   readonly footprints: Lot[] = []
-  private readonly pool: { group: THREE.Group; key: string | null }[] = []
-  private readonly geos: THREE.BufferGeometry[] = []
+  private readonly pool = new VehiclePool<'bus'>()
 
   /** blocked：一点有没有被别的东西占着（地铁出入口、景点的房子……），站牌和候车亭避开 */
   constructor(defs: BusLineDef[], proj: Projection, world: WorldData, blocked: (x: number, z: number) => boolean, materials: WorldMaterials, interact: InteractRegistry) {
@@ -138,44 +134,25 @@ export class BusSystem {
     }
     interact.add('buses', points)
     const built = b.build()
-    for (const m of [toMesh(built.solid, materials.buildings, 'bus stops'), toMesh(built.glass, materials.glass, 'bus stops glass'), toMesh(lights.build(), materials.lights, 'bus stop lights')]) if (m) this.root.add(m)
+    for (const m of [toMesh(built.solid, materials.buildings, 'bus stops', true), toMesh(built.glass, materials.glass, 'bus stops glass', true), toMesh(lights.build(), materials.lights, 'bus stop lights', true)]) if (m) this.root.add(m)
     // 车：每条线同时最多 2 × 单程时间 / 发车间隔 + 1 辆
     const model = busGeometry()
-    const body = toMesh(model.body, materials.elevated, 'bus')!
-    const glow = toMesh(model.lights, materials.lights, 'bus lights')!
-    this.geos.push(body.geometry, glow.geometry)
     const count = this.lines.reduce((n, l) => n + 2 * Math.ceil(tripTime(l) / l.headway) + 1, 0)
-    for (let i = 0; i < count; i++) {
-      const group = new THREE.Group()
-      const a = new THREE.Mesh(body.geometry, body.material)
-      const c = new THREE.Mesh(glow.geometry, glow.material)
-      a.matrixAutoUpdate = c.matrixAutoUpdate = true
-      group.add(a, c)
-      group.visible = false
-      this.root.add(group)
-      this.pool.push({ group, key: null })
-    }
+    this.pool.addKind(this.root, 'bus', count, [{ data: model.body, material: materials.elevated }, { data: model.lights, material: materials.lights }])
   }
 
   /** 每帧：按游戏时间摆好路上的车（视距内） */
   update(t: number, fx: number, fz: number, radius: number) {
-    const want: { key: string; x: number; z: number; angle: number }[] = []
-    for (const l of this.lines)
-      for (const r of busesAt(l, t)) if (Math.hypot(r.pose.x - fx, r.pose.z - fz) < radius) want.push({ key: `${l.id}/${r.dir}@${r.dep}`, ...r.pose })
-    const keys = new Set(want.map((w) => w.key))
-    for (const s of this.pool)
-      if (s.key && !keys.has(s.key)) {
-        s.key = null
-        s.group.visible = false
+    const r2 = radius * radius
+    const want: PooledVehicle<'bus'>[] = []
+    for (const l of this.lines) {
+      for (const r of busesAt(l, t)) {
+        const dx = r.pose.x - fx
+        const dz = r.pose.z - fz
+        if (dx * dx + dz * dz < r2) want.push({ kind: 'bus', key: `${l.id}/${r.dir}@${r.dep}`, pose: r.pose })
       }
-    for (const w of want) {
-      const slot = this.pool.find((s) => s.key === w.key) ?? this.pool.find((s) => !s.key)
-      if (!slot) continue
-      slot.key = w.key
-      slot.group.visible = true
-      slot.group.position.set(w.x, 0, w.z)
-      slot.group.rotation.y = -w.angle
     }
+    this.pool.sync(want)
   }
 
   line(id: string) {
@@ -193,20 +170,13 @@ export class BusSystem {
   }
 
   /** 坐车时玩家的位置和车头朝向（站在二层敞篷上） */
-  seat(ride: BusRide, t: number): { x: number; y: number; z: number; angle: number } | null {
+  seat(ride: BusRide, t: number) {
     const pose = busPose(ride.line, ride.dir, ride.dep, Math.min(t, ride.arrive))
-    if (!pose) return null
-    const [lx, ly, lz] = SEAT
-    const c = Math.cos(pose.angle)
-    const s = Math.sin(pose.angle)
-    return { x: pose.x + lx * c - lz * s, y: ly, z: pose.z + lx * s + lz * c, angle: pose.angle }
+    return pose ? seatWorldPose(pose, SEAT) : null
   }
 
   dispose() {
-    this.root.traverse((o) => {
-      if (o instanceof THREE.Mesh && !this.geos.includes(o.geometry)) o.geometry.dispose()
-    })
-    for (const g of this.geos) g.dispose()
+    this.pool.dispose(this.root)
     this.root.removeFromParent()
   }
 }

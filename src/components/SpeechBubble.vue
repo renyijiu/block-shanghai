@@ -1,34 +1,24 @@
 <template>
   <Transition name="say">
-    <div v-if="shown" :key="shown.key" class="bubble">
+    <div v-if="visible && talk" :key="talk.key" class="bubble">
       <div class="who">
-        {{ shown.talk.name }}<span class="tag">{{ t(SPEECH[shown.talk.speech]) }}</span>
+        {{ talk.talk.name }}<span class="ui-tag">{{ t(SPEECH[talk.talk.speech]) }}</span>
       </div>
-      <div class="text">{{ shown.talk.line.text }}</div>
-      <div v-if="shown.talk.line.gloss" class="gloss">{{ t('（{gloss}）', { gloss: shown.talk.line.gloss }) }}</div>
+      <div class="text">{{ talk.talk.line.text }}</div>
+      <div v-if="talk.talk.line.gloss" class="gloss">{{ t('（{gloss}）', { gloss: talk.talk.line.gloss }) }}</div>
     </div>
   </Transition>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
 import type { Talk } from '../engine/actors/NPCManager.ts'
 import { t } from '../i18n/index.ts'
+import { useAutoHide } from './useUi.ts'
 
 // 路人说的话：上海话下面带普通话意思，5 秒后消失
 const props = defineProps<{ talk: { talk: Talk; key: number } | null }>()
 const SPEECH = { wu: '上海话', mandarin: '普通话', english: 'English' } as const
-const shown = ref(props.talk)
-let timer = 0
-watch(
-  () => props.talk?.key,
-  () => {
-    shown.value = props.talk
-    clearTimeout(timer)
-    timer = window.setTimeout(() => (shown.value = null), 5000)
-  }
-)
-onBeforeUnmount(() => clearTimeout(timer))
+const visible = useAutoHide(() => props.talk?.key, 5000)
 </script>
 
 <style scoped>
@@ -51,13 +41,6 @@ onBeforeUnmount(() => clearTimeout(timer))
 .who {
   font-size: 12px;
   color: #777;
-}
-
-.tag {
-  margin-left: 6px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: #eee;
 }
 
 .text {

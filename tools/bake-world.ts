@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import shanghai from '../src/cities/shanghai/config.ts'
 import { createProjection } from '../src/engine/geo/projection.ts'
 import { CHUNK_SIZE, chunkKey, chunkOf } from '../src/engine/world/chunks.ts'
+import { encodeWorldBinary } from '../src/engine/world/worldBinary.ts'
 import {
   WORLD_DATA_VERSION,
   type AreaLayer,
@@ -291,9 +292,17 @@ const world: WorldMeta = {
   outline: flat(outline),
   chunks: CHUNKS
 }
-write('water', bakeWater())
-write('parks', bakeParks())
-write('roads', bakeRoads())
-write('districts', bakeDistricts())
+const water = bakeWater()
+const parks = bakeParks()
+const roads = bakeRoads()
+const districts = bakeDistricts()
+write('water', water)
+write('parks', parks)
+write('roads', roads)
+write('districts', districts)
 write('world', world)
+const bin = encodeWorldBinary({ meta: world, water, parks, roads, districts })
+const binFile = join(OUT, 'world.bin')
+writeFileSync(binFile, bin)
+console.log(`  → world.bin ${(statSync(binFile).size / 1048576).toFixed(2)} MB`)
 console.log(`完成，用时 ${((performance.now() - t0) / 1000).toFixed(1)} 秒`)

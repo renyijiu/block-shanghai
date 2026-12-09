@@ -1,7 +1,7 @@
 // 上海景点 · 其余 A 级（docs/05 第 2 节，P5）。坐标来自 OSM（WGS-84，2026-10-31 查询）；
 // 高度按建筑尺度（1 格 ≈ 2.5 米），水平按地图尺度。游戏里的主干道画得比实际宽，贴着马路的建筑按游戏里的路面往里让
 import type { LandmarkDef, PartOptions } from '../../engine/city.ts'
-import { chineseRoof, FLAT, gatePavilion, GOLD, hall, LIGHT, PAVE, shikumenRow, stepRoof, TEMPLE_RED, TILE, WARM, YELLOW_WALL } from './parts.ts'
+import { boxAt, chineseRoof, deckRail, FLAT, gatePavilion, GLOW, GOLD, hall, lantern, LIGHT, paifang, PAVE, rectRing, shikumenRow, SOLID, stepRoof, TEMPLE_RED, TILE, UNDER, W0, wallCourse, WARM, YELLOW_WALL } from './parts.ts'
 
 // ---------------------------------------------------------------- 衡复、静安、新天地、田子坊
 
@@ -75,16 +75,13 @@ const jingansi: LandmarkDef = {
   build(c) {
     const Z = -1.6
     // 院墙：黄墙金顶，山门处留口
-    for (const [x0, z0, x1, z1] of [
-      [-12, -8.4, 12.6, -8],
-      [-12, 4.8, 12.6, 5.2],
-      [-12.4, -8.4, -12, 5.2],
-      [12.6, -8.4, 13, -4.9],
-      [12.6, 1.7, 13, 5.2]
-    ] as const) {
-      c.box(x0, 0, z0, x1, 2.6, z1, YELLOW_WALL, { windows: 0 })
-      c.box(x0 - 0.15, 2.6, z0 - 0.15, x1 + 0.15, 2.9, z1 + 0.15, GOLD, FLAT)
-    }
+    wallCourse(
+      c,
+      [[-12, -8.4, 12.6, -8], [-12, 4.8, 12.6, 5.2], [-12.4, -8.4, -12, 5.2], [12.6, -8.4, 13, -4.9], [12.6, 1.7, 13, 5.2]],
+      2.6,
+      YELLOW_WALL,
+      { color: GOLD, h: 0.3 }
+    )
     // 山门是敞开的门殿，能穿过去；后面依次是天王殿、阿育王柱、大雄宝殿、法堂
     gatePavilion(c, 11, Z, 3, 6, 3.8, GOLD)
     hall(c, 5.5, Z, 3.5, 5, 4, TEMPLE_RED, 1, GOLD)
@@ -184,11 +181,8 @@ const tianzifang: LandmarkDef = {
     shikumenRow(c, 1, 9, 10, 14, 'z-', 15, { signs: true })
     shikumenRow(c, 12, -6, 17, 3, 'x-', 16, { signs: true })
     shikumenRow(c, 12, 5, 17, 14, 'x-', 17, { signs: true })
-    // 弄堂口的牌坊
-    for (const x of [-5.2, -2.8]) c.box(x - 0.25, 0, 13.6, x + 0.25, 3.6, 14.1, 0x6b6560, { windows: 0 })
-    c.box(-5.6, 3, 13.5, -2.4, 3.8, 14.2, 0x5a5550, { ...FLAT, bottom: true })
-    c.box(-5, 3.1, 14.2, -3, 3.7, 14.3, 0xc8282a, { ...LIGHT, collide: false })
-    // 弄堂上空晾衣服的竹竿
+    // 弄堂口的牌坊与晾衣竹竿
+    paifang(c, -4, 13.85, 2.4, 3.6, 'x', { sign: true })
     for (const z of [-3, 0.5, 7, 11]) c.box(-5, 3.3, z - 0.04, -3, 3.36, z + 0.04, 0x8a7a5a, FLAT)
   },
   desc: '泰康路上几条老弄堂改成的创意街区，石库门和老厂房里挤满小店、画廊和咖啡馆，弄堂七拐八绕像迷宫。',
@@ -229,15 +223,8 @@ const chinaart: LandmarkDef = {
         else c.box(-h - 0.25, y + 0.3, p - 0.38, h + 0.25, y + 1, p + 0.38, RED, { ...FLAT, bottom: true })
       }
     }
-    c.box(-14.2, 25, -14.2, 14.2, 25.5, 14.2, DARK, { ...FLAT, bottom: true })
-    // 顶上一圈红色灯带
-    for (const [x0, z0, x1, z1] of [
-      [-14.3, -14.3, 14.3, -14],
-      [-14.3, 14, 14.3, 14.3],
-      [-14.3, -14, -14, 14],
-      [14, -14, 14.3, 14]
-    ] as const)
-      c.box(x0, 25.5, z0, x1, 25.75, z1, 0xff5a3c, { ...LIGHT, collide: false })
+    c.box(-14.2, 25, -14.2, 14.2, 25.5, 14.2, DARK, UNDER)
+    rectRing(c, -14.3, -14.3, 14.3, 14.3, 25.5, 25.75, 0.3, 0xff5a3c, GLOW)
   },
   desc: '2010 年世博会的中国馆，层层出挑的红色斗拱撑起“东方之冠”，现在是美术馆。',
   tip: '地铁 8 号线中华艺术宫站；夜里整座建筑透着红光，从北面的台阶能走上台基。'
@@ -341,16 +328,13 @@ const longhua: LandmarkDef = {
     for (let k = 0; k < 4; k++) c.column(0, 0, 0.32, top + 0.9 + k * 0.5, top + 1.05 + k * 0.5, 0xc9a24a, FLAT)
     // 龙华寺：黄墙，山门、天王殿、大雄宝殿、三圣殿、方丈室、藏经楼依次往北，东西两侧钟楼鼓楼
     const X = 1.6
-    for (const [x0, z0, x1, z1] of [
-      [X - 12, -6.4, X - 2, -6],
-      [X + 2, -6.4, X + 12, -6],
-      [X - 12, -56.4, X + 12, -56],
-      [X - 12.4, -56.4, X - 12, -6],
-      [X + 12, -56.4, X + 12.4, -6]
-    ] as const) {
-      c.box(x0, 0, z0, x1, 2.4, z1, YELLOW_WALL, { windows: 0 })
-      c.box(x0 - 0.15, 2.4, z0 - 0.15, x1 + 0.15, 2.7, z1 + 0.15, TILE, FLAT)
-    }
+    wallCourse(
+      c,
+      [[X - 12, -6.4, X - 2, -6], [X + 2, -6.4, X + 12, -6], [X - 12, -56.4, X + 12, -56], [X - 12.4, -56.4, X - 12, -6], [X + 12, -56.4, X + 12.4, -6]],
+      2.4,
+      YELLOW_WALL,
+      { color: TILE, h: 0.3 }
+    )
     gatePavilion(c, X, -8.5, 6, 3, 3.6, TILE)
     hall(c, X, -15, 8, 4.5, 4, TEMPLE_RED, 1)
     hall(c, X, -25, 11, 7, 5.2, TEMPLE_RED, 2)
@@ -468,16 +452,9 @@ const lupuBridge: LandmarkDef = {
     }
     // 拱顶观光平台：四周栏杆，坐电梯上下
     const PY = TOP + 2.6
-    c.box(T0 - 4, PY - 0.3, -7.6, T0 + 4, PY, 7.6, 0x9aa1a8, { ...FLAT, bottom: true })
-    c.platform(T0 - 4, -7.6, T0 + 4, 7.6, PY)
-    for (const [x0, z0, x1, z1] of [
-      [T0 - 4, -7.6, T0 + 4, -7.3],
-      [T0 - 4, 7.3, T0 + 4, 7.6],
-      [T0 - 4.3, -7.6, T0 - 4, 7.6],
-      [T0 + 4, -7.6, T0 + 4.3, 7.6]
-    ] as const)
-      c.box(x0, PY, z0, x1, PY + 1.1, z1, STEEL, { windows: 0, collide: true })
-    c.box(-63, 0, 13, -61, 3, 15, STEEL, { windows: 0 })
+    c.box(T0 - 4, PY - 0.3, -7.6, T0 + 4, PY, 7.6, 0x9aa1a8, UNDER)
+    deckRail(c, T0 - 4, -7.6, T0 + 4, 7.6, PY, 1.1, STEEL, SOLID)
+    c.box(-63, 0, 13, -61, 3, 15, STEEL, W0)
     c.elevator(-62, 14, T0, PY, 0, '拱顶观光平台')
   },
   desc: '2003 年通车的钢拱桥，主跨 550 米，曾是世界跨度最大的拱桥。拱顶离江面约 100 米，有观光平台可以俯瞰世博园区和黄浦江。',
@@ -574,18 +551,14 @@ const zhujiajiao: LandmarkDef = {
           const fx = sx > 0 ? x0 : x1
           c.box(Math.min(fx, fx - sx * 0.08), 0, a, Math.max(fx, fx - sx * 0.08), 1.6, b, WOOD, FLAT)
           stepRoof(c, x0, a, x1, b, h, 1.2, 0x3a3b40, 'z')
-          const lx = fx - sx * 0.4
-          c.box(lx - 0.15, h - 0.75, (a + b) / 2 - 0.15, lx + 0.15, h - 0.35, (a + b) / 2 + 0.15, 0xff4a3a, { ...LIGHT, collide: false })
+          lantern(c, fx - sx * 0.4, h - 0.75, (a + b) / 2)
         }
       }
     // 河里的手摇船
-    for (const [x, z] of [
-      [0.3, -8],
-      [-0.4, 10]
-    ] as const) {
-      c.box(x - 0.6, 0, z - 1.8, x + 0.6, 0.45, z + 1.8, WOOD, FLAT)
-      c.box(x - 0.65, 1.05, z - 0.9, x + 0.65, 1.2, z + 0.9, 0x2f2a25, { ...FLAT, bottom: true })
-      for (const dz of [-0.85, 0.85]) for (const dx of [-0.55, 0.55]) c.box(x + dx - 0.04, 0.45, z + dz - 0.04, x + dx + 0.04, 1.05, z + dz + 0.04, WOOD, FLAT)
+    for (const [x, z] of [[0.3, -8], [-0.4, 10]] as const) {
+      boxAt(c, x, z, 1.2, 3.6, 0, 0.45, WOOD, FLAT)
+      boxAt(c, x, z, 1.3, 1.8, 1.05, 1.2, 0x2f2a25, UNDER)
+      for (const dz of [-0.85, 0.85]) for (const dx of [-0.55, 0.55]) boxAt(c, x + dx, z + dz, 0.08, 0.08, 0.45, 1.05, WOOD, FLAT)
     }
   },
   desc: '江南水乡古镇，横跨漕港河的放生桥是上海现存最长的五孔石拱桥，两岸白墙黛瓦的老房子枕河而居。',

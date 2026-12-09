@@ -2,6 +2,7 @@
 // 3 节编组，车厢 14 × 3 × 3.6 格；按右侧行车，车体偏到前进方向右侧，同一条轨道上的上下行不重叠
 import * as THREE from 'three/webgpu'
 import { GeoBuilder, rgb } from '../build/geometry.ts'
+import { toBufferGeometry } from '../build/mesh.ts'
 import type { MetroSystem, VisibleTrain } from './MetroSystem.ts'
 
 export const TRAIN = { cars: 3, carLength: 14, gap: 1, width: 3, height: 3.6, max: 12, lateral: 1.6 }
@@ -43,14 +44,7 @@ export function carGeometry(kind: CarKind, lineColor: number) {
     g.box(x0, 3.0, -0.8, x1, 3.25, 0.8, rgb(0xffa531))
     g.box(x0, 0.9, -W + 0.2, x1, 1.3, W - 0.2, stripe)
   }
-  const d = g.build()!
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.BufferAttribute(d.position, 3))
-  geo.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3))
-  geo.setAttribute('color', new THREE.BufferAttribute(d.color, 3))
-  geo.setIndex(new THREE.BufferAttribute(d.index, 1))
-  geo.computeBoundingSphere()
-  return geo
+  return toBufferGeometry(g.build()!)
 }
 
 export class TrainRenderer {

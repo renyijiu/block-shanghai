@@ -1,10 +1,6 @@
 <template>
-  <div class="about" @click.self="emit('close')">
-    <div class="card">
-      <div class="head">
-        <b>{{ city }} · {{ cityEn }}</b>
-        <button class="close" :title="t('关闭')" @click="emit('close')">✕</button>
-      </div>
+  <ModalCard :title="`${city} · ${cityEn}`" :width="480" :close-title="t('关闭')" @close="emit('close')">
+    <div class="about">
       <p class="ver">v{{ version }} · {{ built }}</p>
       <template v-if="locale === 'en'">
         <p>A blocky open world of Shanghai: walk real streets built from map data, ride the metro, ferries, the sightseeing bus and shared bikes, take photos of landmarks, eat local food and collect everything along the way.</p>
@@ -25,61 +21,22 @@
         <p>景点是方块风格的再创作，不是精确复原；店铺和商品用通用名，不用品牌。路人的沪语对白还没请上海话母语者校对。代码按 MIT 许可证开源，地图数据按 ODbL 许可使用。</p>
       </template>
     </div>
-  </div>
+  </ModalCard>
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted } from 'vue'
 import { locale, t } from '../i18n/index.ts'
+import ModalCard from './ModalCard.vue'
 
 defineProps<{ city: string; cityEn: string }>()
 const emit = defineEmits<{ close: [] }>()
 const version = __APP_VERSION__
 const built = __BUILD_DATE__
-function onKey(e: KeyboardEvent) {
-  if (e.code === 'Escape') emit('close')
-}
-onMounted(() => addEventListener('keydown', onKey))
-onBeforeUnmount(() => removeEventListener('keydown', onKey))
 </script>
 
 <style scoped>
 .about {
-  position: fixed;
-  inset: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(0, 0, 0, 0.35);
-}
-
-.card {
-  width: min(480px, calc(100% - 24px));
-  max-height: calc(100% - 24px);
-  overflow: auto;
-  padding: 12px 16px 16px;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
-  font-size: 14px;
   line-height: 1.6;
-}
-
-.head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 16px;
-}
-
-.close {
-  width: 34px;
-  height: 34px;
-  border: none;
-  border-radius: 10px;
-  background: #eee;
-  cursor: pointer;
 }
 
 .ver {

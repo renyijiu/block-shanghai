@@ -8,25 +8,11 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { useAutoHide } from './useUi.ts'
 
 // 进入新的区时在屏幕上方弹出区名和区主题，3 秒后淡出
 const props = defineProps<{ name: string; theme: string }>()
-const visible = ref(false)
-let timer = 0
-
-watch(
-  () => props.name,
-  (n) => {
-    if (!n) return
-    visible.value = true
-    clearTimeout(timer)
-    timer = window.setTimeout(() => (visible.value = false), 3000)
-  },
-  { immediate: true }
-)
-
-onBeforeUnmount(() => clearTimeout(timer))
+const visible = useAutoHide(() => props.name, 3000, true)
 </script>
 
 <style scoped>

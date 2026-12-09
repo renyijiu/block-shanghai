@@ -9,7 +9,7 @@
 
     <section>
       <h3>{{ t('地铁成就') }} {{ unlocked }}/{{ ACHIEVEMENTS.length }}</h3>
-      <div class="ach">
+      <div class="ui-cards">
         <div v-for="a in ACHIEVEMENTS" :key="a.id" class="a" :class="{ on: progress.achievements[a.id] !== undefined }">
           <b>{{ progress.achievements[a.id] !== undefined ? '🏅' : '🔒' }} {{ a.name }}</b>
           <span>{{ a.desc }}</span>
@@ -22,7 +22,7 @@
       <h3>{{ t('线路徽章') }} {{ lit }}/{{ lines.length }} <small>{{ t('（坐过一条线的所有区间就点亮）') }}</small></h3>
       <div class="badges">
         <div v-for="b in lines" :key="b.line.id" class="badge" :class="{ lit: b.lit }" :style="{ borderColor: b.line.color }">
-          <span class="chip" :style="{ background: b.line.color }">{{ lineShort(b.line) }}</span>
+          <span class="ui-chip" :style="{ background: b.line.color }">{{ lineShort(b.line) }}</span>
           <span>{{ b.done }}/{{ b.total }}</span>
         </div>
       </div>
@@ -119,12 +119,6 @@ h3 small {
   color: #888;
 }
 
-.ach {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 8px;
-}
-
 .a {
   display: flex;
   flex-direction: column;
@@ -166,15 +160,6 @@ h3 small {
 .badge.lit {
   opacity: 1;
   box-shadow: 0 0 8px rgba(255, 210, 58, 0.8);
-}
-
-.chip {
-  min-width: 22px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  color: #fff;
-  font-weight: 700;
-  text-align: center;
 }
 
 .pick {

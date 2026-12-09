@@ -14,3 +14,153 @@ body,
   background: #9cc4e4;
   font-family: system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
 }
+
+/* 弹窗列表、收集卡片与标签共用样式 */
+.ui-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-top: 1px solid #eee;
+}
+
+.ui-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.ui-name {
+  font-weight: 700;
+  font-size: 15px;
+}
+
+.ui-name small {
+  font-weight: 400;
+  color: #666;
+}
+
+.ui-meta {
+  color: #777;
+  font-size: 12px;
+}
+
+.ui-intro {
+  color: #777;
+  font-size: 13px;
+  margin: 4px 0 8px;
+}
+
+.ui-hint {
+  margin-top: 6px;
+  color: #c8282a;
+  font-size: 12px;
+}
+
+.ui-go {
+  flex: none;
+  padding: 8px 14px;
+  border: none;
+  border-radius: 10px;
+  background: var(--go-bg, #c8282a);
+  color: var(--go-fg, #fff);
+  font-size: 14px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ui-go:disabled {
+  background: #bbb;
+  color: #fff;
+  cursor: default;
+}
+
+.ui-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-min, 200px), 1fr));
+  gap: 8px;
+}
+
+.ui-card {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
+}
+
+.ui-card.locked {
+  opacity: 0.7;
+}
+
+.ui-tag {
+  margin-left: 4px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #eee;
+  color: #777;
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.ui-tag.done {
+  background: #dff3e0;
+  color: #2e7d32;
+}
+
+.ui-tag.open {
+  background: #e5f3e6;
+  color: #2e7d32;
+}
+
+.ui-tag.have {
+  background: #fff3d6;
+  color: #a0682a;
+}
+
+.ui-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.ui-pills span {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #eee;
+  color: #888;
+  font-size: 12px;
+}
+
+.ui-pills span.done {
+  background: #dff3e0;
+  color: #2e7d32;
+}
+
+.ui-chip {
+  display: inline-block;
+  min-width: 22px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.ui-grade {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 12px;
+  color: #000;
+  background: #ddd;
+}
+
+.ui-grade.S {
+  background: #ffd23a;
+}
+
+.ui-grade.A {
+  background: #9fd8ff;
+}

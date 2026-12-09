@@ -101,6 +101,7 @@ import type { CultureDef } from './engine/city.ts'
 import type { Pier } from './engine/transport/BoatSystem.ts'
 import { QUALITY_ORDER, QUALITY_PRESETS, type QualityLevel } from './engine/quality.ts'
 import { DEFAULT_CITY, loadCity } from './cities/index.ts'
+import { useKeydown } from './components/useUi.ts'
 
 const city = loadCity(DEFAULT_CITY)
 const config = city.config
@@ -150,7 +151,8 @@ addEventListener('resize', checkPortrait)
 
 // 全屏：手机上同时锁成横屏（浏览器不支持就提示用“添加到主屏幕”）
 const fullscreen = ref(!!document.fullscreenElement)
-document.addEventListener('fullscreenchange', () => (fullscreen.value = !!document.fullscreenElement))
+const onFullscreenChange = () => (fullscreen.value = !!document.fullscreenElement)
+document.addEventListener('fullscreenchange', onFullscreenChange)
 async function toggleFullscreen() {
   menuOpen.value = false
   try {
@@ -194,21 +196,30 @@ function showNotice(text: string) {
   noticeTimers.add(t)
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+async function withTravel(label: string, fn: (setText: (s: string) => void) => Promise<void> | void, delayMs = 0) {
+  travelText.value = label
+  try {
+    if (delayMs) await sleep(delayMs)
+    await fn((s) => (travelText.value = s))
+  } finally {
+    travelText.value = ''
+  }
+}
+
 // 快速到达：关面板 → 淡出 → 推进时钟、扣票价、在目的站出口出站 → 淡入（docs/04 第 5 节）
 async function travel(route: Route) {
   const g = game.value
   if (!g) return
   metroPanel.value = null
-  travelText.value = t('乘坐地铁…')
-  try {
-    const r = await g.fastTravel(route, (t) => (travelText.value = t))
-    showNotice(r.message)
-  } catch (e) {
-    showNotice(t('乘车出错：') + (e instanceof Error ? e.message : String(e)))
-    console.error(e)
-  } finally {
-    travelText.value = ''
-  }
+  await withTravel(t('乘坐地铁…'), async (setText) => {
+    try {
+      showNotice((await g.fastTravel(route, setText)).message)
+    } catch (e) {
+      showNotice(t('乘车出错：') + (e instanceof Error ? e.message : String(e)))
+      console.error(e)
+    }
+  })
   Object.assign(stats, g.stats, { time: g.clock.format(), money: g.money })
 }
 
@@ -217,71 +228,44 @@ const GO_TEXT: Record<string, string> = { platform: '去站台…', hall: '去�
 async function interiorGo(go: string) {
   const g = game.value
   if (!g?.interior?.active || travelText.value) return
-  const verb = go.split(':')[0]!
-  const fade = GO_TEXT[verb] && t(GO_TEXT[verb])
-  if (fade) {
-    travelText.value = fade
-    await new Promise((r) => setTimeout(r, 350))
-  }
-  const r = g.interiorAction(go)
-  if (fade) travelText.value = ''
+  const fade = GO_TEXT[go.split(':')[0]!]
+  let r: ReturnType<Game['interiorAction']> = {}
+  if (fade) await withTravel(t(fade), () => { r = g.interiorAction(go) }, 350)
+  else r = g.interiorAction(go)
   if (r.notice) showNotice(r.notice)
   if (r.map) openMetro(g.interior.station, true)
-  if (r.leave !== undefined) {
-    travelText.value = t('出站…')
-    try {
-      showNotice(await g.leaveStation(r.leave, (t) => (travelText.value = t)))
-    } finally {
-      travelText.value = ''
-    }
-  }
+  if (r.leave !== undefined) await withTravel(t('出站…'), async (setText) => showNotice(await g.leaveStation(r.leave!, setText)))
 }
 
 async function enterStation(station: number, entrance: number) {
   const g = game.value
   if (!g || travelText.value) return
-  travelText.value = t('进站…')
-  await new Promise((r) => setTimeout(r, 450))
-  g.enterStation(station, entrance)
-  travelText.value = ''
+  await withTravel(t('进站…'), () => g.enterStation(station, entrance), 450)
 }
 
-// 坐船：关面板 → 淡出（要等船时显示“等船”）→ 站到船上 → 淡入
+// 坐船 / 观光巴士 / 跳过乘坐
 async function board(berth: Pier) {
   const g = game.value
   if (!g) return
   boatPanel.value = null
-  travelText.value = t('上船…')
-  await new Promise((r) => setTimeout(r, 700))
-  const r = g.rides.boardBoat(berth)
-  travelText.value = ''
-  showNotice(r.message)
+  await withTravel(t('上船…'), () => showNotice(g.rides.boardBoat(berth).message), 700)
 }
 
 async function skipRide() {
   const g = game.value
-  // 游乐设施：直接下来，回到入口
   if (g?.rides.attraction) return g.rides.endAttraction()
   if (!g?.rides.ride && !g?.rides.busRide) return
-  travelText.value = t(g.rides.busRide ? '巴士到站了…' : '船靠岸了…')
-  try {
-    await g.rides.skipRide((t) => (travelText.value = t))
-    await new Promise((r) => setTimeout(r, 800))
-  } finally {
-    travelText.value = ''
-  }
+  await withTravel(t(g.rides.busRide ? '巴士到站了…' : '船靠岸了…'), async (setText) => {
+    await g.rides.skipRide(setText)
+    await sleep(800)
+  })
 }
 
-// 观光巴士：关面板 → 淡出（要等车时显示“等车”）→ 站牌下等车、上车 → 淡入
 async function boardBus(line: string, from: number, to: number) {
   const g = game.value
   if (!g) return
   busPanel.value = null
-  travelText.value = t('等车…')
-  await new Promise((r) => setTimeout(r, 700))
-  const r = g.rides.boardBus(line, from, to)
-  travelText.value = ''
-  showNotice(r.message)
+  await withTravel(t('等车…'), () => showNotice(g.rides.boardBus(line, from, to).message), 700)
 }
 
 // 共享单车：开锁 / 还车
@@ -301,23 +285,17 @@ async function takeTaxi(id: string) {
   const g = game.value
   if (!g) return
   taxiPanel.value = false
-  travelText.value = t('上车…')
-  try {
-    showNotice((await g.rides.taxi(id, (t) => (travelText.value = t))).message)
-  } finally {
-    travelText.value = ''
-  }
+  await withTravel(t('上车…'), async (setText) => showNotice((await g.rides.taxi(id, setText)).message))
 }
 
 // 观光电梯：淡出 → 上下 → 淡入
 async function rideElevator(p: InteractPoint) {
   const g = game.value
   if (!g || travelText.value) return
-  travelText.value = t(p.action === '下楼' ? '电梯下行…' : '电梯上行…')
-  await new Promise((r) => setTimeout(r, 900))
-  const text = g.rideElevator(p)
-  travelText.value = ''
-  if (text) showNotice(text)
+  await withTravel(t(p.action === '下楼' ? '电梯下行…' : '电梯上行…'), () => {
+    const text = g.rideElevator(p)
+    if (text) showNotice(text)
+  }, 900)
 }
 
 // 和路人聊天
@@ -366,13 +344,12 @@ watch(
 watch([panelOpen, travelText], ([open, traveling]) => {
   if (game.value) game.value.input.enabled = !open && !traveling
 })
-function onKey(e: KeyboardEvent) {
+useKeydown((e) => {
   if (loading.value || stats.mode !== 'player') return
   if (e.target instanceof HTMLInputElement) {
     if (e.code === 'Escape') metroPanel.value = null
     return
   }
-  // 拍照模式自己处理按键（空格快门、数字滤镜、Esc / P 退出）
   if (photoOpen.value || e.repeat) return
   if (e.code === 'KeyM' && !metroPanel.value && !codexTab.value) mapOpen.value = !mapOpen.value
   else if (e.code === 'KeyP' && !panelOpen.value) photoOpen.value = true
@@ -383,8 +360,7 @@ function onKey(e: KeyboardEvent) {
     mapOpen.value = false
     metroPanel.value = null
   }
-}
-addEventListener('keydown', onKey)
+})
 
 onMounted(async () => {
   if (!container.value) return
@@ -523,7 +499,8 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  removeEventListener('keydown', onKey)
+  removeEventListener('resize', checkPortrait)
+  document.removeEventListener('fullscreenchange', onFullscreenChange)
   clearInterval(timer)
   for (const t of noticeTimers) clearTimeout(t)
   clearTimeout(discoverTimer)

@@ -2,24 +2,24 @@
   <div class="life">
     <section>
       <h3>{{ t('🎒 背包 · 纪念品') }} {{ items.filter((i) => i.n).length }}/{{ items.length }}</h3>
-      <div class="cards">
-        <div v-for="i in items" :key="i.id" class="card" :class="{ locked: !i.n }">
+      <div class="ui-cards">
+        <div v-for="i in items" :key="i.id" class="ui-card" :class="{ locked: !i.n }">
           <div class="name">{{ i.n ? i.name : '？？？' }}<span v-if="i.n > 1" class="count">× {{ i.n }}</span></div>
-          <div class="meta">{{ i.n ? i.desc : i.how }}</div>
+          <div class="ui-meta">{{ i.n ? i.desc : i.how }}</div>
         </div>
       </div>
     </section>
 
     <section>
       <h3>{{ t('🥢 美食图鉴') }} {{ foods.filter((f) => f.eaten).length }}/{{ foods.length }}</h3>
-      <div class="cards">
-        <div v-for="f in foods" :key="f.id" class="card" :class="{ locked: !f.eaten }">
+      <div class="ui-cards">
+        <div v-for="f in foods" :key="f.id" class="ui-card" :class="{ locked: !f.eaten }">
           <div class="name">
             {{ f.name }}
-            <span v-if="f.when" class="tag">{{ f.when }}</span>
-            <span v-if="f.eaten" class="tag done">{{ t('吃过') }}</span>
+            <span v-if="f.when" class="ui-tag">{{ f.when }}</span>
+            <span v-if="f.eaten" class="ui-tag done">{{ t('吃过') }}</span>
           </div>
-          <div class="meta">{{ f.desc }}</div>
+          <div class="ui-meta">{{ f.desc }}</div>
           <div class="where">{{ f.where }}</div>
         </div>
       </div>
@@ -27,16 +27,16 @@
 
     <section>
       <h3>🚶 Citywalk {{ walks.filter((w) => w.done).length }}/{{ walks.length }}</h3>
-      <p class="intro">{{ t('走到起点自动开始，按顺序走过每个打卡点（地上有浅色步道，下一站头顶有绿色标记），走完得徽章。') }}</p>
-      <div class="cards">
-        <div v-for="w in walks" :key="w.id" class="card" :class="{ locked: !w.started }">
+      <p class="ui-intro">{{ t('走到起点自动开始，按顺序走过每个打卡点（地上有浅色步道，下一站头顶有绿色标记），走完得徽章。') }}</p>
+      <div class="ui-cards">
+        <div v-for="w in walks" :key="w.id" class="ui-card" :class="{ locked: !w.started }">
           <div class="name">
             {{ w.name }}
-            <span v-if="w.done" class="tag done">🏅 {{ w.badge }}</span>
-            <span v-else-if="w.started" class="tag">{{ w.next }}/{{ w.stops.length }}</span>
+            <span v-if="w.done" class="ui-tag done">🏅 {{ w.badge }}</span>
+            <span v-else-if="w.started" class="ui-tag">{{ w.next }}/{{ w.stops.length }}</span>
           </div>
-          <div class="meta">{{ w.area }} · {{ w.desc }}</div>
-          <div class="stops">
+          <div class="ui-meta">{{ w.area }} · {{ w.desc }}</div>
+          <div class="ui-pills">
             <span v-for="(s, i) in w.stops" :key="s" :class="{ done: w.done || i < w.next }">{{ w.done || i < w.next ? '✓ ' : '' }}{{ s }}</span>
           </div>
         </div>
@@ -45,23 +45,23 @@
 
     <section>
       <h3>{{ t('☕ 咖啡地图') }} {{ coffee.filter((c) => c.visited).length }}/{{ coffee.length }}</h3>
-      <p class="intro">{{ t('在咖啡馆点一杯就算去过；大地图上的 ☕ 是咖啡馆的位置。') }}</p>
-      <div class="cards">
-        <div v-for="c in coffee" :key="c.id" class="card" :class="{ locked: !c.visited }">
-          <div class="name">{{ c.name }}<span v-if="c.visited" class="tag done">{{ t('去过') }}</span></div>
-          <div class="meta">{{ c.area }}</div>
+      <p class="ui-intro">{{ t('在咖啡馆点一杯就算去过；大地图上的 ☕ 是咖啡馆的位置。') }}</p>
+      <div class="ui-cards">
+        <div v-for="c in coffee" :key="c.id" class="ui-card" :class="{ locked: !c.visited }">
+          <div class="name">{{ c.name }}<span v-if="c.visited" class="ui-tag done">{{ t('去过') }}</span></div>
+          <div class="ui-meta">{{ c.area }}</div>
         </div>
       </div>
     </section>
 
     <section>
       <h3>{{ t('📜 文化图鉴') }} {{ culture.filter((c) => c.unlocked).length }}/{{ culture.length }}</h3>
-      <div class="cards">
-        <div v-for="c in culture" :key="c.id" class="card" :class="{ locked: !c.unlocked, open: openId === c.id }" @click="openId = openId === c.id ? null : c.id">
+      <div class="ui-cards">
+        <div v-for="c in culture" :key="c.id" class="ui-card" :class="{ locked: !c.unlocked, open: openId === c.id }" @click="openId = openId === c.id ? null : c.id">
           <div class="name">{{ c.unlocked ? c.name : '？？？' }}</div>
-          <div v-if="!c.unlocked" class="meta">{{ c.how }}</div>
+          <div v-if="!c.unlocked" class="ui-meta">{{ c.how }}</div>
           <div v-else-if="openId === c.id" class="text">{{ c.text }}</div>
-          <div v-else class="meta">{{ t('点开阅读') }}</div>
+          <div v-else class="ui-meta">{{ t('点开阅读') }}</div>
         </div>
       </div>
     </section>
@@ -82,7 +82,6 @@ const openId = ref<string | null>(null)
 const shopName = (id: string) => c.shops.filter((s) => s.items.includes(id)).map((s) => s.name)
 const npcName = (id: string) => game.city.people.types.find((p) => p.id === id)?.name ?? id
 
-// 还没得到时的提示：去哪里、做什么
 function howItem(s: SouvenirDef) {
   if (s.auto === 'metro') return t('第一次坐地铁时得到')
   if (s.auto === 'maglev') return t('第一次坐磁浮时得到')
@@ -122,24 +121,7 @@ h3 {
   font-size: 15px;
 }
 
-.cards {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 8px;
-}
-
-.card {
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
-}
-
-.card.locked {
-  opacity: 0.7;
-}
-
-.card.open {
+.open {
   grid-column: 1 / -1;
 }
 
@@ -154,55 +136,9 @@ h3 {
   font-size: 12px;
 }
 
-.tag {
-  margin-left: 4px;
-  padding: 0 5px;
-  border-radius: 4px;
-  background: #eee;
-  color: #777;
-  font-size: 11px;
-  font-weight: 400;
-}
-
-.tag.done {
-  background: #dff3e0;
-  color: #2e7d32;
-}
-
-.meta,
-.where {
-  color: #888;
-  font-size: 12px;
-}
-
 .where {
   color: #a0682a;
-}
-
-.intro {
-  color: #777;
-  font-size: 13px;
-  margin: 0 0 8px;
-}
-
-.stops {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
-}
-
-.stops span {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: #eee;
-  color: #888;
   font-size: 12px;
-}
-
-.stops span.done {
-  background: #dff3e0;
-  color: #2e7d32;
 }
 
 .text {

@@ -34,6 +34,7 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Game } from '../engine/Game.ts'
 import type { PhotoFilter } from '../engine/photo/filters.ts'
 import { t } from '../i18n/index.ts'
+import { useKeydown } from './useUi.ts'
 
 const props = defineProps<{ game: Game; touch: boolean }>()
 const emit = defineEmits<{ close: []; album: []; shot: [newly: number] }>()
@@ -71,7 +72,7 @@ async function shoot() {
   }
 }
 
-function onKey(e: KeyboardEvent) {
+useKeydown((e) => {
   if (e.repeat) return
   if (e.code === 'Space' || e.code === 'Enter') {
     e.preventDefault()
@@ -81,18 +82,16 @@ function onKey(e: KeyboardEvent) {
     const f = filters[Number(e.code.slice(5)) - 1]
     if (f) choose(f)
   }
-}
+})
 
 onMounted(() => {
   game.setPhotoMode(true)
-  addEventListener('keydown', onKey)
   // 视角名字跟着 V 键 / 按钮变
   viewTimer = window.setInterval(() => (view.value = game.rig.viewName), 150)
   Object.assign(window, { __shoot: shoot, __photoResult: () => result.value })
 })
 
 onBeforeUnmount(() => {
-  removeEventListener('keydown', onKey)
   clearInterval(viewTimer)
   clearTimeout(resultTimer)
   if (result.value) URL.revokeObjectURL(result.value.url)

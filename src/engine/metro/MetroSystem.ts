@@ -2,7 +2,7 @@
 import { METRO_DATA_VERSION, type MetroData, type MetroLine, type MetroService } from './data.ts'
 import { buildGraph, planRoute, type MetroGraph, type Route, type RouteMode } from './network.ts'
 import { ServicePath } from './path.ts'
-import { departures, serviceTimes, trainsAt, type ServiceTimes, type TrainState } from './timetable.ts'
+import { departures, forEachTrainAt, serviceTimes, type ServiceTimes, type TrainState } from './timetable.ts'
 
 export interface ServiceRuntime {
   line: MetroLine
@@ -21,6 +21,8 @@ export interface VisibleTrain {
   /** 车头离焦点的距离（格） */
   dist: number
 }
+
+const posScratch = { x: 0, z: 0, h: 0, arc: 0 }
 
 export class MetroSystem {
   readonly data: MetroData
@@ -53,14 +55,18 @@ export class MetroSystem {
   /** 离 (x, z) 最近的车站 */
   nearestStation(x: number, z: number) {
     let best = 0
-    let bestD = Infinity
-    this.data.stations.forEach((s, i) => {
-      const d = Math.hypot(s.pos[0] - x, s.pos[1] - z)
-      if (d < bestD) {
-        bestD = d
+    let bestD2 = Infinity
+    const sts = this.data.stations
+    for (let i = 0; i < sts.length; i++) {
+      const p = sts[i]!.pos
+      const dx = p[0] - x
+      const dz = p[1] - z
+      const d2 = dx * dx + dz * dz
+      if (d2 < bestD2) {
+        bestD2 = d2
         best = i
       }
-    })
+    }
     return best
   }
 
@@ -74,16 +80,38 @@ export class MetroSystem {
    */
   trainsNear(t: number, x: number, z: number, radius: number, max: number, onSurface: (h: number) => boolean): VisibleTrain[] {
     const out: VisibleTrain[] = []
-    for (const rt of this.services) {
-      for (const state of trainsAt(rt.service, rt.times, rt.deps, t)) {
-        const arc = rt.path.kmToArc(state.km)
-        const p = rt.path.at(arc)
-        const dist = Math.hypot(p.x - x, p.z - z)
-        if (dist > radius || !onSurface(p.h)) continue
-        out.push({ key: `${rt.service.id}#${state.run}`, rt, state, arc, dist })
-      }
+    const r2 = radius * radius
+    const onlyAboveGround = !onSurface(-0.5)
+    for (let si = 0; si < this.services.length; si++) {
+      const rt = this.services[si]!
+      const path = rt.path
+      // 高度与水平包围盒 O(1) 粗筛：纯地下交路或地上段全部在视距外直接跳过
+      if (onlyAboveGround) {
+        if (path.surfaceKm.length === 0) continue
+        if (x < path.sMinX - radius || x > path.sMaxX + radius || z < path.sMinZ - radius || z > path.sMaxZ + radius) continue
+      } else if (x < path.minX - radius || x > path.maxX + radius || z < path.minZ - radius || z > path.maxZ + radius) continue
+      const spans = onlyAboveGround ? path.surfaceKm : null
+      forEachTrainAt(rt.service, rt.times, rt.deps, t, (run, km, atStop, next) => {
+        if (spans) {
+          let inSpan = false
+          for (let j = 0; j < spans.length; j += 2) {
+            if (km >= spans[j]! && km <= spans[j + 1]!) {
+              inSpan = true
+              break
+            }
+          }
+          if (!inSpan) return
+        }
+        path.posAtKm(km, posScratch)
+        if (!onSurface(posScratch.h)) return
+        const dx = posScratch.x - x
+        const dz = posScratch.z - z
+        const d2 = dx * dx + dz * dz
+        if (d2 > r2) return
+        out.push({ key: `${rt.service.id}#${run}`, rt, state: { run, km, atStop, next }, arc: posScratch.arc, dist: Math.sqrt(d2) })
+      })
     }
     out.sort((a, b) => a.dist - b.dist)
-    return out.slice(0, max)
+    return out.length > max ? out.slice(0, max) : out
   }
 }
