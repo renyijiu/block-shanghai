@@ -12,7 +12,7 @@
     </div>
 
     <div class="legend">
-      <span v-for="l in metro.data.lines" :key="l.id" class="chip" :style="{ background: l.color }">{{ lineShort(l) }}</span>
+      <span v-for="l in metro.data.lines" :key="l.id" class="ui-chip chip" :style="{ background: l.color }">{{ lineShort(l) }}</span>
     </div>
 
     <div class="plan">
@@ -39,12 +39,12 @@
         <div class="summary">{{ t('约 {m} 分钟 · {fare} 元', { m: Math.round(route.minutes), fare: route.fare }) }} · {{ route.transfers ? t('换乘 {n} 次', { n: route.transfers }) : t('直达') }}</div>
         <ol>
           <li v-for="(leg, k) in route.legs" :key="k">
-            <span class="chip" :style="{ background: lineOf(leg.line).color }">{{ nameOf(lineOf(leg.line)) }}</span>
+            <span class="ui-chip chip" :style="{ background: lineOf(leg.line).color }">{{ nameOf(lineOf(leg.line)) }}</span>
             {{ sn(leg.from) }} → {{ sn(leg.to) }}
             <small>{{ t('{n} 站 · {m} 分钟', { n: leg.stations.length - 1, m: Math.round(leg.minutes) }) }}</small>
           </li>
         </ol>
-        <button class="go" :disabled="!inStation || from !== initialFrom" @click="emit('travel', route)">{{ t('快速到达') }}</button>
+        <button class="ui-go go" :disabled="!inStation || from !== initialFrom" @click="emit('travel', route)">{{ t('快速到达') }}</button>
         <div v-if="!inStation" class="hint">{{ t('从地铁口进站后才能乘车（走到地铁口按 E）') }}</div>
         <div v-else-if="from !== initialFrom" class="hint">{{ t('要从本站（{station}）出发才能乘车', { station: sn(initialFrom!) }) }}</div>
       </div>
@@ -60,6 +60,7 @@ import { drawMap, type MapView } from '../engine/map/drawMap.ts'
 import { drawMetro, stationAt } from '../engine/map/drawMetro.ts'
 import type { Route, RouteMode } from '../engine/metro/network.ts'
 import { usePanZoom } from './usePanZoom.ts'
+import { syncCanvasDpr } from './useUi.ts'
 import { isEn, lineShort, nameOf } from '../i18n/core.ts'
 import { t } from '../i18n/index.ts'
 
@@ -134,11 +135,7 @@ function frame() {
   const c = canvas.value
   const world = props.game.world
   if (!c || !world) return
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  if (c.width !== innerWidth * dpr || c.height !== innerHeight * dpr) {
-    c.width = innerWidth * dpr
-    c.height = innerHeight * dpr
-  }
+  const dpr = syncCanvasDpr(c)
   const ctx = c.getContext('2d')!
   const v: MapView = { ...view, width: innerWidth, height: innerHeight, dpr }
   drawMap(ctx, world, v)
@@ -217,14 +214,6 @@ canvas {
 }
 
 .chip {
-  display: inline-block;
-  min-width: 22px;
-  padding: 1px 6px;
-  border-radius: 4px;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 700;
-  text-align: center;
   text-shadow: 0 0 2px rgba(0, 0, 0, 0.5);
 }
 
@@ -354,19 +343,7 @@ ol small {
 .go {
   width: 100%;
   padding: 10px;
-  border: none;
-  border-radius: 10px;
-  background: #c8282a;
-  color: #fff;
   font-size: 16px;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-}
-
-.go:disabled {
-  background: #bbb;
-  cursor: default;
 }
 
 .hint {

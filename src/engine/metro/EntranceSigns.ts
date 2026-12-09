@@ -27,29 +27,56 @@ interface Built {
 export class EntranceSigns {
   readonly root = new THREE.Group()
   private readonly data: MetroData
-  /** 车站 → 它的出入口序号 */
-  private readonly byStation = new Map<number, number[]>()
+  /** 车站 → 它的出入口序号 + 外接矩形（快速剔除远处车站） */
+  private readonly stations: { station: number; list: number[]; x0: number; z0: number; x1: number; z1: number }[] = []
+  private readonly lineById: Map<string, MetroData['lines'][number]>
   private readonly built = new Map<number, Built>()
   private lastCheck = -Infinity
 
   constructor(data: MetroData) {
     this.data = data
     this.root.name = 'entrance signs'
+    this.lineById = new Map(data.lines.map((l) => [l.id, l]))
+    const byStation = new Map<number, number[]>()
     data.entrances.forEach((e, i) => {
-      const list = this.byStation.get(e.station) ?? []
+      const list = byStation.get(e.station) ?? []
       list.push(i)
-      this.byStation.set(e.station, list)
+      byStation.set(e.station, list)
     })
+    for (const [station, list] of byStation) {
+      let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity
+      for (const i of list) {
+        const [ex, ez] = data.entrances[i]!.pos
+        if (ex < x0) x0 = ex
+        if (ex > x1) x1 = ex
+        if (ez < z0) z0 = ez
+        if (ez > z1) z1 = ez
+      }
+      this.stations.push({ station, list, x0, z0, x1, z1 })
+    }
   }
 
   /** 每帧调用；每半秒按玩家位置增减车站 */
   update(x: number, z: number, now: number) {
     if (now - this.lastCheck < 500) return
     this.lastCheck = now
-    for (const [station, list] of this.byStation) {
-      const d = Math.min(...list.map((i) => Math.hypot(this.data.entrances[i]!.pos[0] - x, this.data.entrances[i]!.pos[1] - z)))
-      if (d < SHOW_R && !this.built.has(station)) this.build(station, list)
-      else if (d > HIDE_R && this.built.has(station)) this.remove(station)
+    const showR2 = SHOW_R * SHOW_R
+    const hideR2 = HIDE_R * HIDE_R
+    const entrances = this.data.entrances
+    for (let s = 0; s < this.stations.length; s++) {
+      const st = this.stations[s]!
+      const loaded = this.built.has(st.station)
+      if (!loaded && (x < st.x0 - SHOW_R || x > st.x1 + SHOW_R || z < st.z0 - SHOW_R || z > st.z1 + SHOW_R)) continue
+      let bestD2 = Infinity
+      for (let k = 0; k < st.list.length; k++) {
+        const p = entrances[st.list[k]!]!.pos
+        const dx = p[0] - x
+        const dz = p[1] - z
+        const d2 = dx * dx + dz * dz
+        if (d2 < bestD2) bestD2 = d2
+      }
+      if (bestD2 < showR2 && !loaded) this.build(st.station, st.list)
+      else if (bestD2 > hideR2 && loaded) this.remove(st.station)
     }
   }
 
@@ -128,7 +155,7 @@ export class EntranceSigns {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     for (const id of lines) {
-      const l = this.data.lines.find((q) => q.id === id)
+      const l = this.lineById.get(id)
       if (!l) continue
       const label = /^\d+号线$/.test(l.name) ? l.name.replace('号线', '') : l.name.slice(0, 2)
       const w = label.length > 1 && !/^\d+$/.test(label) ? 56 : 40

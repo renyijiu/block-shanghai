@@ -3,10 +3,10 @@
 import * as THREE from 'three/webgpu'
 import { Builder } from '../build/Builder.ts'
 import { GeoBuilder, rgb } from '../build/geometry.ts'
+import { disposeObjectMeshes, toMesh } from '../build/mesh.ts'
 import type { CitywalkDef, LifeContent, PartOptions } from '../city.ts'
 import type { CollisionWorld } from '../geo/CollisionWorld.ts'
 import type { Projection } from '../geo/projection.ts'
-import { toMesh } from '../landmarks/LandmarkManager.ts'
 import type { InteractPoint, InteractRegistry } from '../world/interact.ts'
 import type { Lot } from '../world/lots.ts'
 import type { WorldMaterials } from '../world/materials.ts'
@@ -70,7 +70,7 @@ export class WalkSystem {
       this.footprints.push({ x0: ox - 2.8, z0: oz - 2.8, x1: ox + 2.8, z1: oz + 2.8 })
     }
     const built = b.build()
-    for (const m of [toMesh(built.solid, materials.buildings, 'walks'), toMesh(lights.build(), materials.lights, 'walk lights')]) if (m) this.root.add(m)
+    for (const m of [toMesh(built.solid, materials.buildings, 'walks', true), toMesh(lights.build(), materials.lights, 'walk lights', true)]) if (m) this.root.add(m)
     collision.add(OWNER, built.colliders)
     interact.add(OWNER, points)
 
@@ -136,9 +136,7 @@ export class WalkSystem {
   }
 
   dispose() {
-    this.root.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose()
-    })
+    disposeObjectMeshes(this.root)
     this.beaconMat.dispose()
     this.root.removeFromParent()
   }

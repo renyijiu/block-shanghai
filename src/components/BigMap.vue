@@ -26,6 +26,7 @@ import { drawMap, toScreen, type MapView } from '../engine/map/drawMap.ts'
 import { drawWalks } from '../engine/map/drawWalks.ts'
 import { t } from '../i18n/index.ts'
 import { usePanZoom } from './usePanZoom.ts'
+import { syncCanvasDpr } from './useUi.ts'
 
 const props = defineProps<{ game: Game; title: string; here: string | null }>()
 const emit = defineEmits<{ close: [] }>()
@@ -36,6 +37,9 @@ const view = { x: 0, z: 0, scale: 0.25 }
 let dirty = true
 let raf = 0
 let last = 0
+let lastPx = Infinity
+let lastPz = Infinity
+let lastFacing = Infinity
 const { zoom, onWheel, onDown, onMove, onUp } = usePanZoom(view, { min: 0.03, max: 4, onChange: () => (dirty = true) })
 
 function center() {
@@ -46,18 +50,25 @@ function center() {
 
 function frame(now: number) {
   raf = requestAnimationFrame(frame)
-  // 玩家在动时每 0.2 秒刷新一次位置
-  if (!dirty && now - last < 200) return
+  // 玩家在动时每 0.2 秒刷新一次位置；静止且未拖动时不重绘
+  if (!dirty) {
+    if (now - last < 200) return
+    const mp = props.game.mapPos
+    const f = props.game.player.facing
+    if (Math.abs(mp.x - lastPx) < 0.2 && Math.abs(mp.z - lastPz) < 0.2 && Math.abs(f - lastFacing) < 0.02) {
+      last = now
+      return
+    }
+  }
   last = now
   dirty = false
+  lastPx = props.game.mapPos.x
+  lastPz = props.game.mapPos.z
+  lastFacing = props.game.player.facing
   const c = canvas.value
   const world = props.game.world
   if (!c || !world) return
-  const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  if (c.width !== innerWidth * dpr || c.height !== innerHeight * dpr) {
-    c.width = innerWidth * dpr
-    c.height = innerHeight * dpr
-  }
+  const dpr = syncCanvasDpr(c)
   const ctx = c.getContext('2d')!
   const v: MapView = { ...view, width: innerWidth, height: innerHeight, dpr }
   drawMap(ctx, world, v, { districtColors, districtLines: true, labels: true })

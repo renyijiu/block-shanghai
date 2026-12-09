@@ -104,13 +104,7 @@ export class Rides {
     const bus = this.busRide
     if (bus && this.g.chunks) {
       const s = this.g.buses!.stop(bus.line, bus.to)
-      this.g.traveling = true
-      this.g.player.pos.set(s.x, 0, s.z)
-      try {
-        await this.g.chunks.prebuild(s.x, s.z, (d, t) => onProgress?.(tr('前往 {station}站 {d}/{t}', { station: s.name, d, t })))
-      } finally {
-        this.g.traveling = false
-      }
+      await this.g.warpTo(s.x, s.z, (d, t) => onProgress?.(tr('前往 {station}站 {d}/{t}', { station: s.name, d, t })), false)
       this.g.clock.seconds = Math.max(this.g.clock.seconds, bus.arrive)
     }
   }
@@ -132,6 +126,21 @@ export class Rides {
     return { ok: true, message: tr('{line} · 开往{to} · {fare} 元', { line: line.name, to: line.stops[to]!.name, fare: line.fare }) + (wait > 60 ? tr(' · 等了 {m} 分钟', { m: Math.round(wait / 60) }) : '') }
   }
 
+  private disembark(x: number, z: number) {
+    this.g.player.spawn(x, z, this.g.playerWorld!)
+    this.g.player.model.position.copy(this.g.player.pos)
+  }
+
+  private ridePose(x: number, y: number, z: number, heading?: number) {
+    this.g.player.pos.set(x, y, z)
+    this.g.player.vy = 0
+    this.g.player.model.position.copy(this.g.player.pos)
+    if (heading !== undefined) {
+      this.g.player.facing = this.g.rig.selfie ? this.g.rig.yaw : heading
+      this.g.player.model.rotation.y = this.g.player.facing
+    }
+  }
+
   // 坐巴士：车到之前站在站牌下，上车后站在二层敞篷上跟着走，到站下车
   private updateBusRide(ride: BusRide) {
     const t = this.g.clock.seconds
@@ -139,8 +148,7 @@ export class Rides {
     if (t >= ride.arrive + 3) {
       this.busRide = null
       const s = buses.stop(ride.line, ride.to)
-      this.g.player.spawn(s.x, s.z, this.g.playerWorld!)
-      this.g.player.model.position.copy(this.g.player.pos)
+      this.disembark(s.x, s.z)
       this.g.lifeEvent({ type: 'stat', key: 'bus' })
       this.g.saveNow()
       this.g.onRideEnd?.(tr('{line} · 到达 {stop}', { line: ride.line.name, stop: s.name }))
@@ -149,14 +157,10 @@ export class Rides {
     const seat = t >= ride.board ? buses.seat(ride, t) : null
     if (!seat) {
       const s = buses.stop(ride.line, ride.from)
-      this.g.player.pos.set(s.x, 0, s.z)
+      this.ridePose(s.x, 0, s.z)
     } else {
-      this.g.player.pos.set(seat.x, seat.y, seat.z)
-      this.g.player.facing = this.g.rig.selfie ? this.g.rig.yaw : -seat.angle - Math.PI / 2
-      this.g.player.model.rotation.y = this.g.player.facing
+      this.ridePose(seat.x, seat.y, seat.z, -seat.angle - Math.PI / 2)
     }
-    this.g.player.vy = 0
-    this.g.player.model.position.copy(this.g.player.pos)
   }
 
   /** 扫一辆共享单车 / 还车。只能在马路边开锁；还车按骑行时间收钱（每 15 分钟 1.5 元） */
@@ -236,9 +240,7 @@ export class Rides {
     if (!a) return
     this.attraction = null
     this.g.rig.mode = a.view
-    const [x, z] = a.seat.gate
-    this.g.player.spawn(x, z, this.g.playerWorld!)
-    this.g.player.model.position.copy(this.g.player.pos)
+    this.disembark(a.seat.gate[0], a.seat.gate[1])
     this.g.saveNow()
     this.g.onRideEnd?.(tr('{name}坐完了', { name: a.name }))
   }
@@ -250,14 +252,9 @@ export class Rides {
     // 没设定朝向就朝运动方向（过山车看前方，木马顺着转）
     const dx = p.x - this.seatPrev.x
     const dz = p.z - this.seatPrev.z
-    if (a.seat.facing !== null) this.g.player.facing = a.seat.facing
-    else if (Math.hypot(dx, dz) > 0.01) this.g.player.facing = Math.atan2(-dx, -dz)
-    if (this.g.rig.selfie) this.g.player.facing = this.g.rig.yaw
+    const heading = a.seat.facing ?? (Math.hypot(dx, dz) > 0.01 ? Math.atan2(-dx, -dz) : this.g.player.facing)
     this.seatPrev.copy(p)
-    this.g.player.pos.copy(p)
-    this.g.player.vy = 0
-    this.g.player.model.position.copy(p)
-    this.g.player.model.rotation.y = this.g.player.facing
+    this.ridePose(p.x, p.y, p.z, heading)
   }
 
   get canHailTaxi() {
@@ -284,18 +281,8 @@ export class Rides {
     }
     this.g.money -= q.fare
     this.g.clock.addMinutes(q.minutes)
-    this.g.traveling = true
-    this.g.player.pos.set(x, 0, z)
-    this.g.landmarks?.update(x, z)
-    try {
-      await this.g.chunks.prebuild(x, z, (d, t) => onProgress?.(tr('打车去{place} {d}/{t}', { place: dest.def.name, d, t })))
-      this.g.player.spawn(x, z, this.g.playerWorld)
-      this.g.player.model.position.copy(this.g.player.pos)
-      // 面朝景点
-      this.g.player.facing = this.g.player.model.rotation.y = this.g.rig.yaw = Math.atan2(-(dest.x - x), -(dest.z - z))
-    } finally {
-      this.g.traveling = false
-    }
+    await this.g.warpTo(x, z, (d, t) => onProgress?.(tr('打车去{place} {d}/{t}', { place: dest.def.name, d, t })))
+    this.g.player.facing = this.g.player.model.rotation.y = this.g.rig.yaw = Math.atan2(-(dest.x - x), -(dest.z - z))
     this.g.lifeEvent({ type: 'stat', key: 'taxi' })
     this.g.saveNow()
     return { ok: true, message: tr('到达{place} · {km} 公里 · {m} 分钟 · {fare} 元', { place: dest.def.name, km: q.km, m: q.minutes, fare: q.fare }) }
@@ -306,9 +293,7 @@ export class Rides {
     const t = this.g.clock.seconds
     if (t >= ride.arrive + 5) {
       this.ride = null
-      const [x, z] = ride.to.land
-      this.g.player.spawn(x, z, this.g.playerWorld!)
-      this.g.player.model.position.copy(this.g.player.pos)
+      this.disembark(ride.to.land[0], ride.to.land[1])
       if (ride.line.kind === 'cruise') this.g.lifeEvent({ type: 'auto', key: 'cruise' })
       this.g.lifeEvent({ type: 'stat', key: `boat:${ride.line.id}` })
       this.g.lifeEvent({ type: 'stat', key: `boat:${ride.line.kind}` })
@@ -317,11 +302,7 @@ export class Rides {
       return
     }
     const s = this.g.boats!.seat(ride, t)
-    this.g.player.pos.set(s.x, s.y, s.z)
-    this.g.player.vy = 0
-    this.g.player.model.position.copy(this.g.player.pos)
     // 面朝船头；自拍时转向镜头
-    this.g.player.facing = this.g.rig.selfie ? this.g.rig.yaw : -s.angle - Math.PI / 2
-    this.g.player.model.rotation.y = this.g.player.facing
+    this.ridePose(s.x, s.y, s.z, -s.angle - Math.PI / 2)
   }
 }

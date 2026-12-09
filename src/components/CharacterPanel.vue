@@ -53,6 +53,7 @@ import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { DEFAULT_LOOK, LOOK_PALETTE, type Look } from '../engine/actors/look.ts'
 import type { Game } from '../engine/Game.ts'
 import { t } from '../i18n/index.ts'
+import { useEscape } from './useUi.ts'
 
 const props = defineProps<{ game: Game }>()
 const emit = defineEmits<{ close: [] }>()
@@ -153,24 +154,17 @@ function sample() {
   set('skinImage', c.toDataURL('image/png'))
 }
 
-function close() {
-  emit('close')
-}
-
-function onKey(e: KeyboardEvent) {
-  if (e.code === 'Escape') close()
-}
+const close = () => emit('close')
+useEscape(close)
 
 // 打开时镜头转到人前面（自拍机位），关的时候恢复并存档
 onMounted(() => {
-  addEventListener('keydown', onKey)
   game.rig.photo = true
   game.rig.selfie = true
   game.rig.selfieDistance = 3.2
   game.rig.pitch = 0.1
 })
 onBeforeUnmount(() => {
-  removeEventListener('keydown', onKey)
   game.rig.selfie = false
   game.rig.photo = game.photoMode
   game.saveNow()

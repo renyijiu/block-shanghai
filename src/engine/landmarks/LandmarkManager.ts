@@ -2,11 +2,13 @@
 import * as THREE from 'three/webgpu'
 import { Builder } from '../build/Builder.ts'
 import { GeoBuilder, rgb, type GeometryData } from '../build/geometry.ts'
+import { disposeObjectMeshes, toMesh as buildMesh } from '../build/mesh.ts'
 import type { LandmarkContext, LandmarkDef, Motion, PartOptions, RideDef, Vec3 } from '../city.ts'
 import { orientedBox, type Box, type CollisionWorld } from '../geo/CollisionWorld.ts'
 import type { Projection } from '../geo/projection.ts'
 import type { InteractPoint, InteractRegistry } from '../world/interact.ts'
 import type { Lot } from '../world/lots.ts'
+import type { PierFreeZone } from '../world/chunkBuild.ts'
 import { tr } from '../../i18n/core.ts'
 import type { WorldMaterials } from '../world/materials.ts'
 
@@ -281,20 +283,7 @@ export function makeMover(p: PlacedLandmark, motion: Motion, content: THREE.Grou
   }
 }
 
-export function toMesh(d: GeometryData | null, material: THREE.Material, name: string) {
-  if (!d) return null
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(d.position, 3))
-  g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3))
-  g.setAttribute('color', new THREE.BufferAttribute(d.color, 3))
-  if (d.win) g.setAttribute('win', new THREE.BufferAttribute(d.win, 1))
-  g.setIndex(new THREE.BufferAttribute(d.index, 1))
-  g.computeBoundingSphere()
-  const m = new THREE.Mesh(g, material)
-  m.name = name
-  m.matrixAutoUpdate = false
-  return m
-}
+export const toMesh = (d: GeometryData | null, material: THREE.Material, name: string) => buildMesh(d, material, name, true)
 
 export class LandmarkManager {
   readonly root = new THREE.Group()
@@ -357,6 +346,16 @@ export class LandmarkManager {
       if (p.def.pierFree.some(([x0, z0, x1, z1]) => lx >= x0 && lx <= x1 && lz >= z0 && lz <= z1)) return true
     }
     return false
+  }
+
+  /** 可序列化的无桥墩区域（供 Web Worker 生成高架桥墩时判定） */
+  get pierFreeZones(): PierFreeZone[] {
+    const out: PierFreeZone[] = []
+    for (const p of this.placed) {
+      if (!p.def.pierFree?.length) continue
+      out.push({ x: p.x, z: p.z, c: Math.cos(p.def.rot), s: Math.sin(p.def.rot), rects: p.def.pierFree })
+    }
+    return out
   }
 
   isLoaded(id: string) {
@@ -461,9 +460,7 @@ export class LandmarkManager {
 
   private unload(id: string) {
     const g = this.loaded.get(id)!.group
-    g.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose()
-    })
+    disposeObjectMeshes(g)
     g.removeFromParent()
     this.loaded.delete(id)
     this.collision.removeOwner(`landmark:${id}`)

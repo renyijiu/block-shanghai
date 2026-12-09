@@ -52,31 +52,49 @@ export interface TrainState {
 // 区间内的速度曲线：两端速度为零（加速、减速）
 const ease = (f: number) => (1 - Math.cos(Math.PI * f)) / 2
 
+/** 零分配遍历某交路在游戏时刻 t（秒，可跨天）在线运行的列车，回调只传入 (run, km, atStop, next) */
+export function forEachTrainAt(
+  s: MetroService,
+  times: ServiceTimes,
+  deps: number[],
+  t: number,
+  fn: (run: number, km: number, atStop: number | null, next: number) => void
+) {
+  const day = ((t % DAY) + DAY) % DAY
+  const { arrive, depart, total } = times
+  const chainage = s.chainage
+  const lastIdx = depart.length - 1
+  // 当天发的车，加上前一天深夜发、跨过零点还没到终点的车
+  for (let pass = 0; pass < 2; pass++) {
+    const base = pass === 0 ? day : day + DAY
+    for (let k = lowerBound(deps, base - total); k < deps.length && deps[k]! <= base; k++) {
+      const e = base - deps[k]!
+      if (e >= total) continue
+      // 二分找最后一个 depart[i] <= e
+      let lo = 0
+      let hi = lastIdx
+      while (lo < hi) {
+        const m = (lo + hi + 1) >> 1
+        if (depart[m]! <= e) lo = m
+        else hi = m - 1
+      }
+      const i = lo
+      if (e < depart[i]!) fn(k, chainage[i]!, i, i + 1)
+      else if (i + 1 >= arrive.length) fn(k, chainage[i]!, i, i)
+      else if (e >= arrive[i + 1]!) fn(k, chainage[i + 1]!, i + 1, i + 2)
+      else {
+        const f = (e - depart[i]!) / (arrive[i + 1]! - depart[i]!)
+        fn(k, chainage[i]! + (chainage[i + 1]! - chainage[i]!) * ease(f), null, i + 1)
+      }
+    }
+  }
+}
+
 /** 某交路在游戏时刻 t（秒，可跨天）在线运行的列车 */
 export function trainsAt(s: MetroService, times: ServiceTimes, deps: number[], t: number): TrainState[] {
   const out: TrainState[] = []
-  const day = ((t % DAY) + DAY) % DAY
-  // 当天发的车，加上前一天深夜发、跨过零点还没到终点的车
-  for (const base of [day, day + DAY]) {
-    for (let k = lowerBound(deps, base - times.total); k < deps.length && deps[k]! <= base; k++) {
-      const e = base - deps[k]!
-      if (e >= times.total) continue
-      out.push(stateAt(s, times, e, k))
-    }
-  }
+  forEachTrainAt(s, times, deps, t, (run, km, atStop, next) => out.push({ run, km, atStop, next }))
   return out
-}
-
-function stateAt(s: MetroService, times: ServiceTimes, e: number, run: number): TrainState {
-  const { arrive, depart } = times
-  // 找到 depart[i] <= e < depart[i + 1]
-  let i = 0
-  while (i + 1 < depart.length && depart[i + 1]! <= e) i++
-  if (e < depart[i]!) return { run, km: s.chainage[i]!, atStop: i, next: i + 1 }
-  if (i + 1 >= arrive.length) return { run, km: s.chainage[i]!, atStop: i, next: i }
-  if (e >= arrive[i + 1]!) return { run, km: s.chainage[i + 1]!, atStop: i + 1, next: i + 2 }
-  const f = (e - depart[i]!) / (arrive[i + 1]! - depart[i]!)
-  return { run, km: s.chainage[i]! + (s.chainage[i + 1]! - s.chainage[i]!) * ease(f), atStop: null, next: i + 1 }
 }
 
 function lowerBound(a: number[], v: number) {

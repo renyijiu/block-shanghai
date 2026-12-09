@@ -3,17 +3,12 @@
 // 营业时间 9:00–21:30（游戏时间）。局部坐标：x 朝东、z 朝南，大门在南边（z = 56），对着星愿湖和湖边小镇
 import type { LandmarkContext, LandmarkDef, RideDef, Vec3 } from '../../engine/city.ts'
 import { mulberry32 } from '../../engine/build/random.ts'
-import { FLAT, GOLD, LIGHT, stepRoof, tree } from './parts.ts'
+import { boxAt, deckRail, FLAT, GLOW, GOLD, lamp, PASTEL, rectRing, SOLID, STEEL, stepRoof, tree, W0 as W } from './parts.ts'
 
-const PASTEL = [0xf2c6c2, 0xf7e3a6, 0xbfe0d0, 0xc8d6f0, 0xf4d6a8, 0xe0c8f0]
-const W = { windows: 0 }
-const SOLID = { windows: 0, collide: true }
 /** 头顶上、从下面看得到的构件（拱梁、观景廊、顶棚）画底面 */
 const UNDER = { windows: 0, bottom: true }
-const GLOW = { ...LIGHT, collide: false }
 const RED = 0xc8282a
 const CREAM = 0xf4f1ea
-const STEEL = 0xd0d4d8
 const BRICK = 0x9c978d
 
 /** 大门：两座蓝顶塔楼、红色拱梁上一串灯 */
@@ -32,11 +27,9 @@ function gate(c: LandmarkContext) {
 /** 围栏：大门那一段留口 */
 function fence(c: LandmarkContext) {
   const col = 0x2f5f8f
+  rectRing(c, -46, -56, 46, 56, 0, 1.2, 0.4, col, W, 'z+')
   c.box(-46, 0, 55.6, -6.5, 1.2, 56, col, W)
   c.box(6.5, 0, 55.6, 46, 1.2, 56, col, W)
-  c.box(-46, 0, -56, 46, 1.2, -55.6, col, W)
-  c.box(-46, 0, -56, -45.6, 1.2, 56, col, W)
-  c.box(45.6, 0, -56, 46, 1.2, 56, col, W)
 }
 
 /** 星愿塔：园区中心红白相间的方块灯塔（代替城堡），电梯上 30 格高的观景廊，顶上一颗星 */
@@ -45,11 +38,7 @@ function wishTower(c: LandmarkContext) {
   for (let i = 0; i < 9; i++) c.column(0, 0, 3.4 - i * 0.08, 3 + i * 3, 6 + i * 3, i % 2 ? RED : CREAM, i === 8 ? SOLID : W)
   // 观景廊：一圈平台和栏杆（栏杆挡人，不会掉下去）
   c.column(0, 0, 5.8, 29.4, 30, 0xd8d2c4, UNDER)
-  c.platform(-5.4, -5.4, 5.4, 5.4, 30)
-  c.box(-5.6, 30, -5.6, 5.6, 31.1, -5.3, CREAM, SOLID)
-  c.box(-5.6, 30, 5.3, 5.6, 31.1, 5.6, CREAM, SOLID)
-  c.box(-5.6, 30, -5.6, -5.3, 31.1, 5.6, CREAM, SOLID)
-  c.box(5.3, 30, -5.6, 5.6, 31.1, 5.6, CREAM, SOLID)
+  deckRail(c, -5.6, -5.6, 5.6, 5.6, 30, 1.1, CREAM, SOLID)
   // 灯室、红顶、星星（夜里亮）
   c.column(0, 0, 2.6, 30, 35, 0xbfe8ff, { windows: 0, glass: true, collide: true })
   c.column(0, 0, 1.5, 31, 34.4, 0xfff1c9, GLOW)
@@ -94,22 +83,10 @@ function ferrisWheel(c: LandmarkContext) {
         // 敞开的吊舱：地板、齐腰的围栏、四根柱子、顶棚，坐在里面看得到外面
         const col = PASTEL[k % PASTEL.length]!
         m.beam(x, y, cz, x, y - 0.5, cz, 0.15, 0.15, 0x555555)
-        m.box(x - 1.1, y - 2.7, cz - 1.1, x + 1.1, y - 2.5, cz + 1.1, col, W)
-        for (const [a0, b0, a1, b1] of [
-          [-1.1, -1.1, 1.1, -0.95],
-          [-1.1, 0.95, 1.1, 1.1],
-          [-1.1, -1.1, -0.95, 1.1],
-          [0.95, -1.1, 1.1, 1.1]
-        ] as const)
-          m.box(x + a0, y - 2.5, cz + b0, x + a1, y - 1.7, cz + b1, col, W)
-        for (const [dx, dz] of [
-          [-1, -1],
-          [1, -1],
-          [-1, 1],
-          [1, 1]
-        ] as const)
-          m.box(x + dx * 1.02 - 0.08, y - 2.5, cz + dz * 1.02 - 0.08, x + dx * 1.02 + 0.08, y - 0.6, cz + dz * 1.02 + 0.08, 0xffffff, W)
-        m.box(x - 1.2, y - 0.6, cz - 1.2, x + 1.2, y - 0.4, cz + 1.2, col, W)
+        boxAt(m, x, cz, 2.2, 2.2, y - 2.7, y - 2.5, col, W)
+        rectRing(m, x - 1.1, cz - 1.1, x + 1.1, cz + 1.1, y - 2.5, y - 1.7, 0.15, col, W)
+        for (const dx of [-1.02, 1.02]) for (const dz of [-1.02, 1.02]) boxAt(m, x + dx, cz + dz, 0.16, 0.16, y - 2.5, y - 0.6, 0xffffff, W)
+        boxAt(m, x, cz, 2.4, 2.4, y - 0.6, y - 0.4, col, W)
       },
       ride
     )
@@ -185,22 +162,10 @@ function dropTower(c: LandmarkContext) {
   c.box(cx - 3.5, 0, cz - 3.5, cx + 3.5, 0.4, cz + 3.5, 0xd8cfb8, W)
   c.moving({ kind: 'drop', height: 24, period: 14 }, (m) => {
     const y0 = 1.4
-    m.box(cx - 2.8, y0, cz - 2.8, cx + 2.8, y0 + 0.5, cz - 1.6, RED, W)
-    m.box(cx - 2.8, y0, cz + 1.6, cx + 2.8, y0 + 0.5, cz + 2.8, RED, W)
-    m.box(cx - 2.8, y0, cz - 1.6, cx - 1.6, y0 + 0.5, cz + 1.6, RED, W)
-    m.box(cx + 1.6, y0, cz - 1.6, cx + 2.8, y0 + 0.5, cz + 1.6, RED, W)
-    for (const [sx, sz] of [
-      [-2.2, -2.2],
-      [2.2, -2.2],
-      [-2.2, 2.2],
-      [2.2, 2.2],
-      [0, -2.2],
-      [0, 2.2],
-      [-2.2, 0],
-      [2.2, 0]
-    ] as const)
-      m.box(cx + sx - 0.35, y0 + 0.5, cz + sz - 0.35, cx + sx + 0.35, y0 + 1.6, cz + sz + 0.35, PASTEL[(sx + sz + 6) % PASTEL.length]!, W)
-    m.box(cx - 2.9, y0 + 1.6, cz - 2.9, cx + 2.9, y0 + 1.8, cz + 2.9, 0xfff1c9, GLOW)
+    rectRing(m, cx - 2.8, cz - 2.8, cx + 2.8, cz + 2.8, y0, y0 + 0.5, 1.2, RED, W)
+    for (const [sx, sz] of [[-2.2, -2.2], [2.2, -2.2], [-2.2, 2.2], [2.2, 2.2], [0, -2.2], [0, 2.2], [-2.2, 0], [2.2, 0]] as const)
+      boxAt(m, cx + sx, cz + sz, 0.7, 0.7, y0 + 0.5, y0 + 1.6, PASTEL[(sx + sz + 6) % PASTEL.length]!, W)
+    boxAt(m, cx, cz, 5.8, 5.8, y0 + 1.6, y0 + 1.8, 0xfff1c9, GLOW)
   }, { id: 'drop', name: '跳楼机', gate: [cx, cz + 5.5], seat: [cx - 2.2, 1.9, cz], seconds: 28, fare: 20, face: [-1, -1] })
 }
 
@@ -330,8 +295,7 @@ function grounds(c: LandmarkContext) {
   for (let z = 12; z <= 48; z += 6) {
     for (const s of [-1, 1]) {
       tree(c, s * 6, z, 4.5, z % 12 ? 0x4f8f3a : 0xe0a030)
-      c.box(s * 4.6 - 0.1, 0, z + 3 - 0.1, s * 4.6 + 0.1, 3.4, z + 3 + 0.1, 0x4a4d52, W)
-      c.box(s * 4.6 - 0.3, 3.4, z + 3 - 0.3, s * 4.6 + 0.3, 3.8, z + 3 + 0.3, 0xfff1c9, GLOW)
+      lamp(c, s * 4.6, z + 3, 3.4, 0, 0.3, 0.1)
     }
   }
   for (let k = 0; k < 8; k++) {

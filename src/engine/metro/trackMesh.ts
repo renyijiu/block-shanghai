@@ -19,10 +19,9 @@ export const TRACK_STYLE = {
   colors: { concrete: 0xc9c5bc, deckTop: 0x8f8a82, ballast: 0x9b9589, rail: 0x55585e, portal: 0xb4afa5, opening: 0x15171a }
 }
 
-/** 地铁轨道的分块几何；桥墩碰撞盒写进 colliders */
-export function buildMetroTracks(pieces: [number, number[]][], tracks: MetroTrack[], lineColor: (line: string) => number, colliders: Box[]): GeometryData | null {
+/** 地铁轨道写入已有 GeoBuilder（可与高架道路合并为单一批次） */
+export function appendMetroTracks(g: GeoBuilder, pieces: [number, number[]][], tracks: MetroTrack[], lineColor: (line: string) => number, colliders: Box[]) {
   const s = TRACK_STYLE
-  const g = new GeoBuilder()
   const concrete = rgb(s.colors.concrete)
   const rail = rgb(s.colors.rail)
   for (const [ti, flat] of pieces) {
@@ -89,6 +88,13 @@ export function buildMetroTracks(pieces: [number, number[]][], tracks: MetroTrac
       }
     }
   }
+}
+
+/** 地铁轨道的分块几何；桥墩碰撞盒写进 colliders */
+export function buildMetroTracks(pieces: [number, number[]][], tracks: MetroTrack[], lineColor: (line: string) => number, colliders: Box[]): GeometryData | null {
+  if (!pieces.length) return null
+  const g = new GeoBuilder()
+  appendMetroTracks(g, pieces, tracks, lineColor, colliders)
   return g.build()
 }
 

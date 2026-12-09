@@ -203,6 +203,8 @@ export interface CityPackage {
   people: NpcContent
   /** 美食、纪念品、商店、文化图鉴（P5） */
   content: LifeContent
+  /** 可选分块生成 Web Worker 工厂（提供时在后台线程并行生成分块） */
+  createChunkWorker?: () => Worker
 }
 
 /** 景点局部坐标里的一个位置：x、z 是局部坐标；y 是地面高度（摆在平台上时）；face 是转角（弧度，和景点 rot 同向），0 时店面朝局部 +z */

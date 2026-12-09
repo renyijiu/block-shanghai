@@ -90,6 +90,7 @@ export class InteriorManager {
     this.mats = createInteriorMaterials()
     this.world = {
       boxes: (x0, z0, x1, z1) => this.scene?.collision.query(x0, z0, x1, z1) ?? [],
+      anyHit: (x0, z0, x1, z1, pred) => this.scene?.collision.anyHit(x0, z0, x1, z1, pred) ?? false,
       walkable: (x, z) => {
         const b = this.scene?.bounds
         return !!b && x >= b.x0 && x <= b.x1 && z >= b.z0 && z <= b.z1

@@ -41,3 +41,14 @@ export function formatClock(daySec: number) {
   const m = Math.floor(daySec / 60) % 1440
   return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
 }
+
+/** “08:30” → 当天的秒 */
+export function parseClock(s: string) {
+  const [h, m] = s.split(':').map(Number)
+  return h! * 3600 + m! * 60
+}
+
+/** 现实日期 YYYY-MM-DD（每日任务按它刷新） */
+export function todayKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}

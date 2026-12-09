@@ -2,16 +2,19 @@
 // 码头只有几个，开局一次建好；船的位置每帧按游戏时间算
 import * as THREE from 'three/webgpu'
 import { Builder } from '../build/Builder.ts'
-import { GeoBuilder, rgb, type GeometryData } from '../build/geometry.ts'
+import { GeoBuilder, rgb } from '../build/geometry.ts'
+import { toMesh } from '../build/mesh.ts'
 import type { BoatLineDef } from '../city.ts'
 import { orientedBox, type Box, type CollisionWorld } from '../geo/CollisionWorld.ts'
 import type { Projection } from '../geo/projection.ts'
+import { parseClock } from '../state/clock.ts'
 import type { InteractPoint, InteractRegistry } from '../world/interact.ts'
 import type { Lot } from '../world/lots.ts'
 import type { WorldMaterials } from '../world/materials.ts'
 import { isWater } from '../world/queries.ts'
 import type { WorldData } from '../world/WorldData.ts'
-import { arrivalOf, boatsAt, nextDeparture, Polyline, runPose, type BoatLine, type BoatPose } from './boats.ts'
+import { arrivalOf, boatsAt, nextDeparture, Polyline, runPose, type BoatLine } from './boats.ts'
+import { seatWorldPose, VehiclePool, type PooledVehicle } from './VehiclePool.ts'
 
 /** 船型：半长、半宽（格），玩家在船上的位置（局部坐标：x 朝船头、y 甲板高度） */
 const HULL = {
@@ -48,11 +51,6 @@ export interface Ride {
   to: Pier
 }
 
-const parseClock = (s: string) => {
-  const [h, m] = s.split(':').map(Number)
-  return h! * 3600 + m! * 60
-}
-
 /** 离 (x, z) 最近的陆地点（往岸上再走 1.5 格） */
 function nearestLand(world: WorldData, x: number, z: number): [number, number] {
   for (let r = 0.5; r < 80; r += 0.5) {
@@ -64,17 +62,6 @@ function nearestLand(world: WorldData, x: number, z: number): [number, number] {
     }
   }
   return [x, z]
-}
-
-function toMesh(d: GeometryData | null, material: THREE.Material) {
-  if (!d) return null
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(d.position, 3))
-  g.setAttribute('normal', new THREE.BufferAttribute(d.normal, 3))
-  g.setAttribute('color', new THREE.BufferAttribute(d.color, 3))
-  g.setIndex(new THREE.BufferAttribute(d.index, 1))
-  g.computeBoundingSphere()
-  return new THREE.Mesh(g, material)
 }
 
 // 船的模型（局部坐标：x 朝船头，z 横向，y 向上，水线在 y = 0）
@@ -135,9 +122,7 @@ export class BoatSystem {
   readonly piers: Pier[] = []
   /** 码头占地：程序化建筑避开 */
   readonly footprints: Lot[] = []
-  private readonly kinds = new Map<string, Kind>()
-  private readonly pool: { kind: Kind; group: THREE.Group; key: string | null }[] = []
-  private readonly geos: THREE.BufferGeometry[] = []
+  private readonly pool = new VehiclePool<Kind>()
 
   constructor(defs: BoatLineDef[], proj: Projection, world: WorldData, materials: WorldMaterials, collision: CollisionWorld, interact: InteractRegistry) {
     this.root.name = 'boats'
@@ -208,7 +193,6 @@ export class BoatSystem {
       }
       for (const p of berths) this.piers.push({ ...p, line })
       this.lines.push(line)
-      this.kinds.set(line.id, d.kind)
     }
     // 码头的交互点：在趸船上按 E 打开船票面板（同名码头的几条线都能坐）
     const points: InteractPoint[] = this.piers.map((p) => ({
@@ -225,19 +209,10 @@ export class BoatSystem {
     collision.add('boats', [...built.colliders, ...decks])
     for (const m of [toMesh(built.solid, materials.elevated), toMesh(lights.build(), materials.lights)]) if (m) this.root.add(m)
     // 船：每条渡轮一条，游船最多同时 3 条
-    const models = { ferry: boatGeometry('ferry'), cruise: boatGeometry('cruise'), rowboat: boatGeometry('rowboat') }
     const count = { ferry: this.lines.filter((l) => l.kind === 'ferry').length, cruise: 3, rowboat: 2 * this.lines.filter((l) => l.kind === 'rowboat').length }
     for (const kind of ['ferry', 'cruise', 'rowboat'] as const) {
-      const body = toMesh(models[kind].body, materials.elevated)!
-      const glow = toMesh(models[kind].lights, materials.lights)!
-      this.geos.push(body.geometry, glow.geometry)
-      for (let i = 0; i < count[kind]; i++) {
-        const group = new THREE.Group()
-        group.add(new THREE.Mesh(body.geometry, body.material), new THREE.Mesh(glow.geometry, glow.material))
-        group.visible = false
-        this.root.add(group)
-        this.pool.push({ kind, group, key: null })
-      }
+      const m = boatGeometry(kind)
+      this.pool.addKind(this.root, kind, count[kind], [{ data: m.body, material: materials.elevated }, { data: m.lights, material: materials.lights }])
     }
   }
 
@@ -296,24 +271,16 @@ export class BoatSystem {
 
   /** 每帧：按游戏时间摆好江面上的船（视距内） */
   update(t: number, fx: number, fz: number, radius: number) {
-    const want: { kind: Kind; key: string; pose: BoatPose }[] = []
-    for (const l of this.lines)
-      for (const pose of boatsAt(l, t)) if (Math.hypot(pose.x - fx, pose.z - fz) < radius + 50) want.push({ kind: l.kind, key: `${l.id}@${pose.run}`, pose })
-    const keys = new Set(want.map((w) => w.key))
-    for (const s of this.pool) {
-      if (s.key && !keys.has(s.key)) {
-        s.key = null
-        s.group.visible = false
+    const r2 = (radius + 50) * (radius + 50)
+    const want: PooledVehicle<Kind>[] = []
+    for (const l of this.lines) {
+      for (const pose of boatsAt(l, t)) {
+        const dx = pose.x - fx
+        const dz = pose.z - fz
+        if (dx * dx + dz * dz < r2) want.push({ kind: l.kind, key: `${l.id}@${pose.run}`, pose })
       }
     }
-    for (const w of want) {
-      const slot = this.pool.find((s) => s.key === w.key) ?? this.pool.find((s) => !s.key && s.kind === w.kind)
-      if (!slot) continue
-      slot.key = w.key
-      slot.group.visible = true
-      slot.group.position.set(w.pose.x, WATER_Y, w.pose.z)
-      slot.group.rotation.y = -w.pose.angle
-    }
+    this.pool.sync(want, WATER_Y)
   }
 
   /** 上船：在泊位 berth 坐下一班 */
@@ -325,19 +292,12 @@ export class BoatSystem {
   }
 
   /** 坐船时玩家的位置和朝向（站在船的顶层甲板上） */
-  seat(ride: Ride, t: number): { x: number; y: number; z: number; angle: number } {
-    const pose = runPose(ride.line, ride.pier, ride.dep, t)
-    const [lx, ly, lz] = HULL[ride.line.kind].seat
-    const c = Math.cos(pose.angle)
-    const s = Math.sin(pose.angle)
-    return { x: pose.x + lx * c - lz * s, y: WATER_Y + ly, z: pose.z + lx * s + lz * c, angle: pose.angle }
+  seat(ride: Ride, t: number) {
+    return seatWorldPose(runPose(ride.line, ride.pier, ride.dep, t), HULL[ride.line.kind].seat, WATER_Y)
   }
 
   dispose() {
-    this.root.traverse((o) => {
-      if (o instanceof THREE.Mesh && !this.geos.includes(o.geometry)) o.geometry.dispose()
-    })
-    for (const g of this.geos) g.dispose()
+    this.pool.dispose(this.root)
     this.root.removeFromParent()
   }
 }

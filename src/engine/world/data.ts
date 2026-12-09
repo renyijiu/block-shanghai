@@ -25,6 +25,10 @@ export interface WorldMeta {
 export interface AreaPiece {
   kind: string
   polygon: FlatPolygon
+  /** 可选预烘焙的三角化顶点索引（二进制世界包直接携带，跳过运行时三角化） */
+  tris?: Uint16Array | number[]
+  /** 可选预计算外接矩形 [minX, minZ, maxX, maxZ] */
+  bounds?: [number, number, number, number]
 }
 
 export interface AreaLayer {

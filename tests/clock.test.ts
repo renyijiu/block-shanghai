@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { CLOCK_SCALE, DAY_SEC, formatClock, GameClock } from '../src/engine/state/clock.ts'
+import { CLOCK_SCALE, DAY_SEC, formatClock, GameClock, parseClock, todayKey } from '../src/engine/state/clock.ts'
 
 test('按倍率走时，跨天后时刻和天数都对', () => {
   const c = new GameClock(23 * 3600 + 59 * 60)
@@ -13,7 +13,10 @@ test('按倍率走时，跨天后时刻和天数都对', () => {
   expect(c.daySeconds).toBe(91 * 60)
 })
 
-test('formatClock 补零', () => {
+test('formatClock / parseClock 互逆与 todayKey 补零', () => {
   expect(formatClock(8.5 * 3600)).toBe('08:30')
   expect(formatClock(DAY_SEC - 1)).toBe('23:59')
+  expect(parseClock('08:30')).toBe(8.5 * 3600)
+  expect(parseClock('23:59')).toBe(23 * 3600 + 59 * 60)
+  expect(todayKey(new Date(2026, 2, 5))).toBe('2026-03-05')
 })

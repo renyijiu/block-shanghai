@@ -26,15 +26,29 @@ export class DistrictIndex {
   at(x: number, z: number): DistrictShape | null {
     // 连续查询多半落在同一个区，先查上一次的
     if (this.last && this.contains(this.last, x, z)) return this.last
-    for (const d of this.list) {
+    for (let i = 0; i < this.list.length; i++) {
+      const d = this.list[i]!
       if (d !== this.last && this.contains(d, x, z)) return (this.last = d)
     }
     return null
   }
 
   private contains(d: DistrictShape, x: number, z: number) {
-    const [x0, z0, x1, z1] = d.bounds
-    if (x < x0 || x > x1 || z < z0 || z > z1) return false
-    return d.polygons.some((p) => pointInFlatRing(x, z, p[0]!) && !p.slice(1).some((h) => pointInFlatRing(x, z, h)))
+    const b = d.bounds
+    if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) return false
+    const polys = d.polygons
+    for (let i = 0; i < polys.length; i++) {
+      const p = polys[i]!
+      if (!pointInFlatRing(x, z, p[0]!)) continue
+      let inHole = false
+      for (let h = 1; h < p.length; h++) {
+        if (pointInFlatRing(x, z, p[h]!)) {
+          inHole = true
+          break
+        }
+      }
+      if (!inHole) return true
+    }
+    return false
   }
 }

@@ -3,16 +3,12 @@
 import * as THREE from 'three/webgpu'
 import type { FireworksDef } from '../city.ts'
 import type { Projection } from '../geo/projection.ts'
+import { parseClock } from '../state/clock.ts'
 import { burstsAt, schedule, sparksOf, type Show, type Spark } from './fireworkShow.ts'
 
 /** 离烟火多远还看得见（格） */
 const SEE_R = 2200
 const MAX = 2600
-
-const parseClock = (s: string) => {
-  const [h, m] = s.split(':').map(Number)
-  return (h! * 60 + m!) * 60
-}
 
 export class FireworksSystem {
   readonly root = new THREE.Group()

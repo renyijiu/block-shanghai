@@ -96,7 +96,10 @@ export class NPCManager {
   private readonly parts: Record<string, THREE.InstancedMesh>
   private readonly m = new THREE.Matrix4()
   private readonly q = new THREE.Matrix4()
+  private readonly base = new THREE.Matrix4()
   private readonly c = new THREE.Color()
+  private readonly lenCache = new WeakMap<number[], number>()
+  private colorsDirty = true
   private nextId = 1
   private readonly world: WorldData
   private readonly collision: CollisionWorld
@@ -187,7 +190,18 @@ export class NPCManager {
   }
 
   private clear(x: number, z: number) {
-    return !isWater(this.world, x, z) && !this.collision.query(x - 0.3, z - 0.3, x + 0.3, z + 0.3).some((b) => !b.soft && b.y0 < 1.5 && b.y1 > 0.2)
+    if (isWater(this.world, x, z)) return false
+    const hit = (b: { soft?: boolean; y0: number; y1: number }) => !b.soft && b.y0 < 1.5 && b.y1 > 0.2
+    return this.collision.anyHit ? !this.collision.anyHit(x - 0.3, z - 0.3, x + 0.3, z + 0.3, hit) : !this.collision.query(x - 0.3, z - 0.3, x + 0.3, z + 0.3).some(hit)
+  }
+
+  private roadLen(pts: number[]) {
+    let s = this.lenCache.get(pts)
+    if (s === undefined) {
+      s = pieceLength(pts)
+      this.lenCache.set(pts, s)
+    }
+    return s
   }
 
   // 沿附近的地面道路找个人行道上的位置（骑手在车道上），离玩家 minD–70 格
@@ -201,7 +215,7 @@ export class NPCManager {
     for (let attempt = 0; attempt < 16; attempt++) {
       const [idx, pts] = pick(pieces)
       const info = this.world.roads.roads[idx]!
-      if (info.level > 0 || info.bridge || info.class === 'motorway' || info.class.endsWith('_link') || pts.length < 6 || pieceLength(pts) < MIN_ROUTE) continue
+      if (info.level > 0 || info.bridge || info.class === 'motorway' || info.class.endsWith('_link') || pts.length < 6 || this.roadLen(pts) < MIN_ROUTE) continue
       const seg = Math.floor(Math.random() * (pts.length / 3 - 1))
       const t = Math.random()
       const type = this.typeWeights(px, pz, h)
@@ -217,6 +231,7 @@ export class NPCManager {
       const speed = ride ? 6 + Math.random() * 1.5 : (type.old ? 1 : 1.3) + Math.random() * 0.35
       const n: Npc = { id: this.nextId++, type, kind, x: p[0], z: p[1], facing: 0, speed, route: { pts, seg, t, dir, off, lane: off }, phase: Math.random() * 6, ...this.dress({ type }), umbrella: rain && !ride && Math.random() < 0.85, hold: 0, face: 0, group: null }
       this.npcs.push(n)
+      this.colorsDirty = true
       return
     }
   }
@@ -235,6 +250,7 @@ export class NPCManager {
       const type = this.content.types.find((t) => t.id === (Math.random() < 0.3 ? 'foreigner' : 'tourist')) ?? this.content.types[0]!
       const facing = Math.atan2(-(hx - x), -(hz - z))
       this.npcs.push({ id: this.nextId++, type, kind: 'photo', x, z, facing, speed: 0, route: null, phase: 0, ...this.dress({ type }), umbrella: false, hold: 0, face: 0, group: null })
+      this.colorsDirty = true
       return
     }
   }
@@ -249,6 +265,7 @@ export class NPCManager {
       const z = cz + Math.floor(i / cols) * 1.8
       if (!this.clear(x, z)) continue
       this.npcs.push({ id: this.nextId++, type, kind: type.kind === 'dance' ? 'dance' : 'stand', x, z, facing: 0, speed: 0, route: null, phase: 0, ...this.dress({ type }), umbrella, hold: 0, face: 0, group })
+      this.colorsDirty = true
     }
   }
 
@@ -292,9 +309,15 @@ export class NPCManager {
    */
   update(dt: number, px: number, pz: number, h: number, weather: WeatherKind, look: WeatherLook, weekend: boolean) {
     // 回收太远的
+    const far2 = FAR * FAR
     for (let i = this.npcs.length - 1; i >= 0; i--) {
       const n = this.npcs[i]!
-      if (Math.hypot(n.x - px, n.z - pz) > FAR) this.npcs.splice(i, 1)
+      const dx = n.x - px
+      const dz = n.z - pz
+      if (dx * dx + dz * dz > far2) {
+        this.npcs.splice(i, 1)
+        this.colorsDirty = true
+      }
     }
     // 人数：深夜少，下雨、台风、下雪少
     const night = h < 6 || h >= 23 ? 0.25 : h >= 21 ? 0.6 : 1
@@ -328,7 +351,11 @@ export class NPCManager {
   }
 
   private removeGroup(g: string) {
-    for (let i = this.npcs.length - 1; i >= 0; i--) if (this.npcs[i]!.group === g) this.npcs.splice(i, 1)
+    for (let i = this.npcs.length - 1; i >= 0; i--)
+      if (this.npcs[i]!.group === g) {
+        this.npcs.splice(i, 1)
+        this.colorsDirty = true
+      }
   }
 
   private step(n: Npc, dt: number, px: number, pz: number) {
@@ -392,23 +419,31 @@ export class NPCManager {
   private render() {
     const P = this.parts
     let k = 0
-    const extra = { umbrella: 0, pole: 0, bike: 0, crate: 0, dog: 0, phone: 0 }
+    const writeColors = this.colorsDirty
+    let uCount = 0, pCount = 0, bCount = 0, cCount = 0, dCount = 0, phCount = 0
     const put = (im: THREE.InstancedMesh, i: number, base: THREE.Matrix4, x: number, y: number, z: number, rx: number, color?: number) => {
       this.q.makeRotationX(rx).setPosition(x, y, z)
       this.m.multiplyMatrices(base, this.q)
       im.setMatrixAt(i, this.m)
-      if (color !== undefined) im.setColorAt(i, this.c.setHex(color))
+      if (writeColors && color !== undefined) im.setColorAt(i, this.c.setHex(color))
     }
-    const base = new THREE.Matrix4()
-    for (const n of this.npcs) {
+    const base = this.base
+    const posing = this.posing
+    for (let ni = 0; ni < this.npcs.length; ni++) {
       if (k >= MAX) break
+      const n = this.npcs[ni]!
       const ride = n.kind === 'ride'
       const lift = ride ? 0.55 : 0
       base.makeRotationY(n.facing).setPosition(n.x, lift, n.z)
       // 动作：走路摆臂摆腿；骑车腿往前弯；跳舞双臂上下；拍照、摆姿势举起右手。
       // 绕 x 轴转正角度是往前（人面朝 -z）抬
       const walk = n.kind === 'walk' || n.kind === 'dog'
-      const posed = !!this.posing && n.kind !== 'ride' && Math.hypot(n.x - this.posing.x, n.z - this.posing.z) < 9
+      let posed = false
+      if (posing && !ride) {
+        const dx = n.x - posing.x
+        const dz = n.z - posing.z
+        posed = dx * dx + dz * dz < 81
+      }
       const moving = walk && n.hold <= 0 && !posed
       const s = moving ? Math.sin(n.phase) * 0.6 : 0
       let armL = -s
@@ -428,29 +463,43 @@ export class NPCManager {
       put(P.head!, k, base, 0, 1.65, 0, 0, n.skin)
       put(P.hair!, k, base, 0, 1.9, 0.02, 0, n.hair)
       if (n.umbrella) {
-        put(P.umbrella!, extra.umbrella++, base, -0.3, 2.35, -0.2, 0, n.group === 'match' ? 0xf2f2f2 : [0x2a5a9a, 0xd5573a, 0x2f8f5b, 0x8e5bd5][n.id % 4]!)
-        put(P.pole!, extra.pole++, base, -0.3, 1.35, -0.2, 0)
+        put(P.umbrella!, uCount++, base, -0.3, 2.35, -0.2, 0, n.group === 'match' ? 0xf2f2f2 : [0x2a5a9a, 0xd5573a, 0x2f8f5b, 0x8e5bd5][n.id % 4]!)
+        put(P.pole!, pCount++, base, -0.3, 1.35, -0.2, 0)
       }
       if (ride) {
         base.makeRotationY(n.facing).setPosition(n.x, 0, n.z)
-        put(P.bike!, extra.bike++, base, 0, 0, 0, 0)
-        put(P.crate!, extra.crate++, base, 0, 1.1, 0.55, 0)
+        put(P.bike!, bCount++, base, 0, 0, 0, 0)
+        put(P.crate!, cCount++, base, 0, 1.1, 0.55, 0)
       }
       if (n.kind === 'dog') {
         const bob = Math.abs(Math.sin(n.phase * 1.5)) * 0.05
-        put(P.dog!, extra.dog++, base, 0.7, 0.32 + bob, -0.9, 0, [0xd9b38c, 0x2a2220, 0xf2f2f2][n.id % 3]!)
+        put(P.dog!, dCount++, base, 0.7, 0.32 + bob, -0.9, 0, [0xd9b38c, 0x2a2220, 0xf2f2f2][n.id % 3]!)
       }
-      if (n.kind === 'photo' || posed) put(P.phone!, extra.phone++, base, 0.34, 2.0, -0.36, 0)
+      if (n.kind === 'photo' || posed) put(P.phone!, phCount++, base, 0.34, 2.0, -0.36, 0)
       k++
     }
-    for (const key of ['legL', 'legR', 'body', 'armL', 'armR', 'head', 'hair'] as const) this.flush(P[key]!, k)
-    for (const [key, c] of Object.entries(extra)) this.flush(P[key]!, c)
+    this.flush(P.legL!, k, writeColors)
+    this.flush(P.legR!, k, writeColors)
+    this.flush(P.body!, k, writeColors)
+    this.flush(P.armL!, k, writeColors)
+    this.flush(P.armR!, k, writeColors)
+    this.flush(P.head!, k, writeColors)
+    this.flush(P.hair!, k, writeColors)
+    this.flush(P.umbrella!, uCount, writeColors)
+    this.flush(P.pole!, pCount, false)
+    this.flush(P.bike!, bCount, false)
+    this.flush(P.crate!, cCount, false)
+    this.flush(P.dog!, dCount, writeColors)
+    this.flush(P.phone!, phCount, false)
+    this.colorsDirty = false
   }
 
-  private flush(im: THREE.InstancedMesh, count: number) {
+  private flush(im: THREE.InstancedMesh, count: number, colorDirty: boolean) {
     im.count = count
-    im.instanceMatrix.needsUpdate = true
-    if (im.instanceColor) im.instanceColor.needsUpdate = true
+    if (count > 0) {
+      im.instanceMatrix.needsUpdate = true
+      if (colorDirty && im.instanceColor) im.instanceColor.needsUpdate = true
+    }
   }
 
   // ---------------------------------------------------------------- 交互
@@ -501,6 +550,7 @@ export class NPCManager {
 
   clearAll() {
     this.npcs.length = 0
+    this.colorsDirty = true
     this.render()
   }
 

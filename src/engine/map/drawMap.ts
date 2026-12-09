@@ -138,19 +138,44 @@ function drawVectors(ctx: CanvasRenderingContext2D, data: MapData, view: MapView
   fillKinds(data.parks, { forest: MAP_COLORS.forest }, MAP_COLORS.park)
   fillKinds(data.water, { sea: MAP_COLORS.sea }, MAP_COLORS.water)
 
-  // 道路：缩小时只画主干道；先地面后高架
+  // 道路：缩小时只画主干道；先地面后高架；按样式 + 线宽合批，每组一次 ctx.stroke()
   const minor = scale >= 0.3
+  const roads = data.roads.roads
   for (const elevated of [false, true]) {
-    for (const k of chunkKeys) {
-      for (const [idx, pts] of data.roads.chunks[k] ?? []) {
-        const info = data.roads.roads[idx]!
+    const groups = new Map<string, { color: string; width: number; pieces: number[][] }>()
+    for (let ki = 0; ki < chunkKeys.length; ki++) {
+      const list = data.roads.chunks[chunkKeys[ki]!]
+      if (!list) continue
+      for (let pi = 0; pi < list.length; pi++) {
+        const [idx, pts] = list[pi]!
+        const info = roads[idx]!
         if (info.level > 0 !== elevated) continue
         if (!minor && info.class === 'secondary') continue
+        const color = elevated ? MAP_COLORS.elevated : info.bridge ? MAP_COLORS.bridge : info.class === 'secondary' ? MAP_COLORS.secondary : MAP_COLORS.primary
+        const rawW = Math.max(dpr * (info.class === 'secondary' ? 0.6 : 1), info.width * scale * dpr)
+        const width = Math.round(rawW * 2) * 0.5
+        const gk = `${color}|${width}`
+        let g = groups.get(gk)
+        if (!g) {
+          g = { color, width, pieces: [] }
+          groups.set(gk, g)
+        }
+        g.pieces.push(pts)
+      }
+    }
+    // 地面层先画次干道、再主干道、再小桥，保证主干道和桥面压在次干道上
+    const order = elevated ? [MAP_COLORS.elevated] : [MAP_COLORS.secondary, MAP_COLORS.primary, MAP_COLORS.bridge]
+    for (const col of order) {
+      for (const g of groups.values()) {
+        if (g.color !== col) continue
         ctx.beginPath()
-        ctx.moveTo(sx(pts[0]!), sz(pts[1]!))
-        for (let i = 3; i < pts.length; i += 3) ctx.lineTo(sx(pts[i]!), sz(pts[i + 1]!))
-        ctx.lineWidth = Math.max(dpr * (info.class === 'secondary' ? 0.6 : 1), info.width * scale * dpr)
-        ctx.strokeStyle = elevated ? MAP_COLORS.elevated : info.bridge ? MAP_COLORS.bridge : info.class === 'secondary' ? MAP_COLORS.secondary : MAP_COLORS.primary
+        for (let i = 0; i < g.pieces.length; i++) {
+          const pts = g.pieces[i]!
+          ctx.moveTo(sx(pts[0]!), sz(pts[1]!))
+          for (let j = 3; j < pts.length; j += 3) ctx.lineTo(sx(pts[j]!), sz(pts[j + 1]!))
+        }
+        ctx.lineWidth = g.width
+        ctx.strokeStyle = g.color
         ctx.stroke()
       }
     }

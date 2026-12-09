@@ -2,7 +2,8 @@
 import type * as THREE from 'three/webgpu'
 import type { Box, CollisionWorld } from '../geo/CollisionWorld.ts'
 import type { LandmarkManager } from '../landmarks/LandmarkManager.ts'
-import { applyFilter, type PhotoFilter } from './filters.ts'
+import { applyFilter, hasFilterEffect, type PhotoFilter } from './filters.ts'
+import { GpuFilter } from './gpuFilter.ts'
 import { recognize, type PhotoTarget, type ShotCamera } from './recognize.ts'
 
 /** 照片最长边（像素） */
@@ -41,6 +42,7 @@ export class PhotoSystem {
   private readonly collision: CollisionWorld
   private readonly landmarks: LandmarkManager
   private readonly targets: PhotoTarget[]
+  private readonly gpuFilter = new GpuFilter()
 
   constructor(renderer: THREE.WebGPURenderer, camera: THREE.PerspectiveCamera, collision: CollisionWorld, landmarks: LandmarkManager) {
     this.renderer = renderer
@@ -94,12 +96,15 @@ export class PhotoSystem {
     return !this.collision.segmentBlocked(cam.x, cam.y, cam.z, t.x, t.y, t.z, (b: Box) => !!b.soft || b.owner === own)
   }
 
-  // 冲洗：滤镜 → 边框（月份牌那种相纸）→ 落款
+  // 冲洗：优先 GPU 着色器滤镜（~1–2ms），不支持时回退 CPU → 边框（月份牌那种相纸）→ 落款
   private develop(src: HTMLCanvasElement, filter: PhotoFilter, caption: string) {
     const ctx = src.getContext('2d')!
-    const img = ctx.getImageData(0, 0, src.width, src.height)
-    applyFilter(img.data, src.width, src.height, filter.params, (Date.now() & 0xffff) + 1)
-    ctx.putImageData(img, 0, 0)
+    const seed = (Date.now() & 0xffff) + 1
+    if (hasFilterEffect(filter.params) && !this.gpuFilter.apply(src, filter.params, seed)) {
+      const img = ctx.getImageData(0, 0, src.width, src.height)
+      applyFilter(img.data, src.width, src.height, filter.params, seed)
+      ctx.putImageData(img, 0, 0)
+    }
     if (filter.border === undefined) {
       stamp(ctx, caption, src.width, src.height, 'rgba(255,255,255,0.92)', src.width * 0.025, src.height - src.width * 0.025)
       return src
@@ -115,6 +120,10 @@ export class PhotoSystem {
     o.drawImage(src, m, m)
     stamp(o, caption, out.width, out.height, '#5a3a22', m, out.height - m * 0.75, false)
     return out
+  }
+
+  dispose() {
+    this.gpuFilter.dispose()
   }
 }
 

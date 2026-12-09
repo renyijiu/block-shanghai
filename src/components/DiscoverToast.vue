@@ -2,7 +2,7 @@
   <Transition name="discover">
     <div v-if="visible && landmark" :key="landmark.id" class="card">
       <div v-if="landmark.kicker" class="kicker">{{ landmark.kicker }}</div>
-      <div v-else class="kicker">{{ t('发现景点') }} <span class="grade" :class="landmark.grade">{{ landmark.grade }}</span></div>
+      <div v-else class="kicker">{{ t('发现景点') }} <span class="ui-grade grade" :class="landmark.grade">{{ landmark.grade }}</span></div>
       <div class="name">{{ landmark.name }}</div>
       <div v-if="landmark.district" class="district">{{ landmark.district }}</div>
       <div class="desc">{{ landmark.desc }}</div>
@@ -12,8 +12,8 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
 import { t } from '../i18n/index.ts'
+import { useAutoHide } from './useUi.ts'
 
 export interface DiscoverInfo {
   id: string
@@ -28,20 +28,7 @@ export interface DiscoverInfo {
 
 // 走近新景点、Citywalk 打卡时在屏幕左侧弹出卡片，4 秒后淡出（排队由 App 管）
 const props = defineProps<{ landmark: DiscoverInfo | null }>()
-const visible = ref(false)
-let timer = 0
-
-watch(
-  () => props.landmark?.id,
-  (id) => {
-    if (!id) return
-    visible.value = true
-    clearTimeout(timer)
-    timer = window.setTimeout(() => (visible.value = false), 4000)
-  }
-)
-
-onBeforeUnmount(() => clearTimeout(timer))
+const visible = useAutoHide(() => props.landmark?.id, 4000)
 </script>
 
 <style scoped>
@@ -66,22 +53,10 @@ onBeforeUnmount(() => clearTimeout(timer))
 }
 
 .grade {
-  display: inline-block;
   margin-left: 4px;
   padding: 0 6px;
-  border-radius: 4px;
   font-weight: 800;
   letter-spacing: 0;
-  color: #000;
-  background: #ddd;
-}
-
-.grade.S {
-  background: #ffd23a;
-}
-
-.grade.A {
-  background: #9fd8ff;
 }
 
 .name {
@@ -100,7 +75,6 @@ onBeforeUnmount(() => clearTimeout(timer))
   color: #ffe9a8;
 }
 
-/* 矮屏（手机横屏）只留名字，免得挡住摇杆 */
 @media (max-height: 500px) {
   .card {
     top: 30%;

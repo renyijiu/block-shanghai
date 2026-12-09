@@ -1,6 +1,6 @@
 // 上海景点 · B 级（docs/05 第 2 节，P6）：区域氛围，几块有辨识度的构件 + 周边环境。坐标来自 OSM（WGS-84，2026-10-31 查询）
 import type { LandmarkContext, LandmarkDef } from '../../engine/city.ts'
-import { chineseRoof, FLAT, LIGHT, lawn, NEON, PAVE, pond, statue, stepRoof, tree, WARM } from './parts.ts'
+import { boxAt, canopy, chineseRoof, deckRail, FLAT, GLOW, lantern, lawn, LIGHT, NEON, paifang, PASTEL, PAVE, pond, promenade, rectRing, SOLID, statue, stepRoof, tree, UNDER, W0, wallCourse, WARM } from './parts.ts'
 
 const CONCRETE = 0xc9c3b6
 const BRICK = 0x9a4b38
@@ -69,13 +69,11 @@ const yangpuRiverside: LandmarkDef = {
   photoR: 300,
   build(c) {
     // 沿江步道和栏杆
-    c.box(-26, 0, 1, 26, 0.05, 6.6, 0xb9a98e, FLAT)
-    c.box(-26, 0, 6.6, 26, 1, 6.9, 0x5a5d62, { windows: 0 })
-    for (let x = -24; x <= 24; x += 8) c.box(x - 0.12, 0, 0.6, x + 0.12, 3.6, 0.84, 0x4a4d52, { windows: 0 })
+    promenade(c, -26, 26, 1, 6.6, { lampZ: 0.72, glow: false })
     // 老码头的门式吊车：四条腿骑在轨道上，吊臂伸向江面
     for (const x of [-16, 0, 15]) {
-      for (const dx of [-1.4, 1.4]) for (const z of [2, 6]) c.box(x + dx - 0.25, 0, z - 0.25, x + dx + 0.25, 7, z + 0.25, 0x2f6b8a, { windows: 0 })
-      c.box(x - 2, 7, 1.5, x + 2, 8.6, 6.5, 0x2f6b8a, { windows: 0, collide: false, bottom: true })
+      for (const dx of [-1.4, 1.4]) for (const z of [2, 6]) boxAt(c, x + dx, z, 0.5, 0.5, 0, 7, 0x2f6b8a, W0)
+      c.box(x - 2, 7, 1.5, x + 2, 8.6, 6.5, 0x2f6b8a, UNDER)
       c.box(x - 1.2, 8.6, 2.5, x + 1.2, 10.6, 5, 0xe8c547, { windows: 0.3, collide: false })
       c.beam(x, 10, 4, x, 13.5, 16, 0.6, 0.8, 0x2f6b8a)
       c.beam(x, 14, 3, x, 13.5, 16, 0.15, 0.15, 0x333333)
@@ -85,12 +83,12 @@ const yangpuRiverside: LandmarkDef = {
     for (let i = 0; i < 4; i++) {
       const x0 = -22 + i * 6
       c.box(x0, 0, -14, x0 + 5.8, 4, -4, BRICK, { windows: 0.6 })
-      c.box(x0, 4, -14, x0 + 2.9, 5.4, -4, 0x8a8580, { windows: 0, collide: false })
-      c.box(x0 + 0.1, 4, -14, x0 + 0.4, 5.4, -4, 0xbfd6e6, { windows: 0, collide: false })
+      c.box(x0, 4, -14, x0 + 2.9, 5.4, -4, 0x8a8580, FLAT)
+      c.box(x0 + 0.1, 4, -14, x0 + 0.4, 5.4, -4, 0xbfd6e6, FLAT)
     }
     c.box(4, 0, -14, 20, 5, -5, 0x8f8a80, { windows: 0.8 })
-    c.column(10, -16, 1.4, 0, 22, BRICK, { windows: 0 })
-    c.column(10, -16, 1.6, 21, 22.5, 0x5a3a2a, { windows: 0, collide: false })
+    c.column(10, -16, 1.4, 0, 22, BRICK, W0)
+    c.column(10, -16, 1.6, 21, 22.5, 0x5a3a2a, FLAT)
   },
   desc: '杨浦滨江曾是上海最大的工业区，老码头的吊车、厂房和烟囱保留下来，串成了沿江的步道和公园。',
   tip: '往东能看到杨浦大桥；沿江步道一直连到北外滩。'
@@ -111,25 +109,14 @@ const laochangfang: LandmarkDef = {
   build(c) {
     const H = 8
     // 外圈方楼：四面墙，留一个入口
-    for (const [x0, z0, x1, z1] of [
-      [-8, -8, 8, -6.6],
-      [-8, 6.6, -1.5, 8],
-      [1.5, 6.6, 8, 8],
-      [-8, -6.6, -6.6, 6.6],
-      [6.6, -6.6, 8, 6.6]
-    ] as const)
-      c.box(x0, 0, z0, x1, H, z1, CONCRETE, { windows: 0.7 })
+    rectRing(c, -8, -8, 8, 8, 0, H, 1.4, CONCRETE, { windows: 0.7 }, 'z+')
+    c.box(-8, 0, 6.6, -1.5, H, 8, CONCRETE, { windows: 0.7 })
+    c.box(1.5, 0, 6.6, 8, H, 8, CONCRETE, { windows: 0.7 })
     c.box(-1.5, 2.6, 6.6, 1.5, H, 8, CONCRETE, { windows: 0.7, collide: false, bottom: true })
     // 中间的圆楼和一圈圈廊桥
     c.column(0, 0, 3.6, 0, H + 1, 0xd2ccc0, { windows: 0.6 })
     for (const y of [2.6, 4.6, 6.6])
-      for (const [dx, dz] of [
-        [1, 1],
-        [1, -1],
-        [-1, 1],
-        [-1, -1]
-      ] as const)
-        c.slab(dx * 4.9, dz * 4.9, 3.4, 1.1, y - 0.3, y, CONCRETE, Math.atan2(dz, dx), { windows: 0, collide: false, bottom: true })
+      for (const dx of [-1, 1]) for (const dz of [-1, 1]) c.slab(dx * 4.9, dz * 4.9, 3.4, 1.1, y - 0.3, y, CONCRETE, Math.atan2(dz, dx), UNDER)
   },
   desc: '1933 年建成的工部局宰牲场，外方内圆的混凝土建筑，里面廊桥、坡道交错像迷宫，现在是创意园区。',
   tip: '在沙泾路 10 号，沙泾港边上。'
@@ -159,10 +146,7 @@ const duolun: LandmarkDef = {
     // 路边坐着的文化名人铜像
     for (const x of [4, 11]) statue(c, x, -6.6, 0x6b5a3a, 0.5, true)
     // 南口的牌坊，跨在步道上
-    for (const z of [-5.2, -0.2]) c.box(21.7, 0, z - 0.3, 22.3, 4.2, z + 0.3, 0x6b6560, { windows: 0 })
-    c.box(21.5, 3.6, -5.6, 22.5, 4.6, 0.2, 0x5a5550, { ...FLAT, bottom: true })
-    c.box(22.5, 3.8, -4.4, 22.6, 4.4, -1, 0xc8282a, { ...LIGHT, collide: false })
-    chineseRoof(c, 22, -2.7, 2, 6.4, 4.6, 2)
+    paifang(c, 22, -2.7, 5, 4.2, 'z', { roof: true, sign: true })
   },
   desc: '一条弯弯的小马路，三十年代鲁迅、茅盾、郭沫若等文化名人在这一带住过；路口的鸿德堂是一座中式屋顶的教堂。',
   tip: 'Citywalk“多伦路—鲁迅公园”从南口的牌坊出发。'
@@ -260,13 +244,7 @@ const suzhouCreek: LandmarkDef = {
       c.box(-9.48, y, z, -9.4, y + 0.5 + (i % 3) * 0.2, z + 0.45 + (i % 2) * 0.3, 0x3a3632, FLAT)
     }
     // 沿河步道：铺地、栏杆、路灯和长椅
-    c.box(-14, 0, 5.8, 22, 0.05, 7.9, 0xb9a98e, FLAT)
-    c.box(-14, 0, 7.9, 22, 1, 8.2, 0x5a5d62, { windows: 0 })
-    for (let x = -12; x <= 20; x += 8) {
-      c.box(x - 0.12, 0, 6, x + 0.12, 3.4, 6.24, 0x4a4d52, { windows: 0 })
-      c.box(x - 0.4, 3.4, 5.9, x + 0.4, 3.7, 6.5, 0xfff1c9, LIGHT)
-      c.box(x + 2, 0, 6.6, x + 4, 0.6, 7.2, 0x8a6a4a, { windows: 0 })
-    }
+    promenade(c, -14, 22, 5.8, 7.9, { lampZ: 6.12, lampH: 3.4, benchZ: 6.6 })
   },
   desc: '1937 年“八百壮士”在这里守了四天四夜，西墙上的弹孔保留至今；仓库前的苏州河两岸修成了连续的滨河步道。',
   tip: '地铁 8、12 号线曲阜路站；沿河往东一直能走到外白渡桥。'
@@ -324,11 +302,7 @@ const shRailway: LandmarkDef = {
     for (const s of [-1, 1]) c.box(s > 0 ? 22 : -29, 0, -10, s > 0 ? 29 : -22, 6.5, 6, 0xcfc8bb, { windows: 0.8 })
     c.box(-8, 9, 7, 8, 11, 7.6, 0xc8282a, { ...LIGHT, collide: false })
     // 站台雨棚
-    for (let k = 0; k < 6; k++) {
-      const z = -16 - k * 4.5
-      c.box(-24, 3.2, z - 1.6, 24, 3.6, z + 1.6, 0x8a8f96, { ...FLAT, bottom: true })
-      for (let x = -20; x <= 20; x += 10) c.box(x - 0.15, 0, z - 0.15, x + 0.15, 3.2, z + 0.15, 0x5a5d62, { windows: 0 })
-    }
+    for (let k = 0; k < 6; k++) canopy(c, 'x', -16 - k * 4.5, -24, 24, 1.6, 3.2, 10, 0x8a8f96, 0x5a5d62)
   },
   desc: '1987 年启用的上海站，当年叫“新客站”。很多人到上海的第一站就是这里的南广场。',
   tip: '地铁 1、3、4 号线上海火车站站。'
@@ -668,7 +642,6 @@ const resort: LandmarkDef = {
   focusY: 4,
   photoR: 200,
   build(c) {
-    const PASTEL = [0xf2c6c2, 0xf7e3a6, 0xbfe0d0, 0xc8d6f0, 0xf4d6a8, 0xe0c8f0]
     // 小镇：一条步行街，两边彩色立面的两层小楼
     c.box(-22, 0, -3, 22, 0.05, 3, 0xd8cfb8, FLAT)
     for (const side of [-1, 1])
@@ -678,15 +651,10 @@ const resort: LandmarkDef = {
         const [z0, z1] = side > 0 ? [3.5, 10] : [-10, -3.5]
         c.box(x0, 0, z0, x0 + 5.6, h, z1, PASTEL[(i + (side > 0 ? 3 : 0)) % PASTEL.length]!, { windows: 0.6 })
         stepRoof(c, x0, z0, x0 + 5.6, z1, h, 1.2, 0x8a5a4a, 'x', 2)
-        c.box(x0 + 1, 2.2, side > 0 ? 3.3 : -3.5, x0 + 4.6, 2.5, side > 0 ? 3.5 : -3.3, WARM, { ...LIGHT, collide: false })
+        c.box(x0 + 1, 2.2, side > 0 ? 3.3 : -3.5, x0 + 4.6, 2.5, side > 0 ? 3.5 : -3.3, WARM, GLOW)
       }
     // 湖边步道、栏杆和一排路灯
-    c.box(-24, 0, 12, 24, 0.05, 16.6, 0xb9a98e, FLAT)
-    c.box(-24, 0, 16.6, 24, 1, 16.9, 0xf4f1ea, { windows: 0 })
-    for (let x = -20; x <= 20; x += 8) {
-      c.box(x - 0.1, 0, 12.2, x + 0.1, 3.6, 12.4, 0x4a4d52, { windows: 0 })
-      c.box(x - 0.35, 3.6, 12, x + 0.35, 4, 12.6, 0xfff1c9, LIGHT)
-    }
+    promenade(c, -24, 24, 12, 16.6, { rail: 0xf4f1ea, lampZ: 12.3, lampH: 3.6 })
   },
   desc: '上海国际旅游度假区的湖边小镇：彩色小楼围着步行街，沿着星愿湖是一圈步道，晚上沿湖亮起灯。（乐园本身不在游戏里）',
   tip: '地铁 11 号线的终点站就在度假区。每晚 20:30 起，星愿湖上空放半小时烟火（下雨、下雪、台风天取消）。'
@@ -750,17 +718,15 @@ const qibao: LandmarkDef = {
         const h = 3.4 + (i % 3) * 0.4
         c.box(x0, 0, z0 + 0.1, x1, h, z0 + 3.9, 0xf0ede4, { windows: 0.4 })
         stepRoof(c, x0, z0 + 0.1, x1, z0 + 3.9, h, 1.2, 0x3a3b40, 'z')
-        const fx = side > 0 ? x0 - 0.3 : x1 + 0.3
-        c.box(fx - 0.15, h - 0.8, z0 + 1.85, fx + 0.15, h - 0.4, z0 + 2.15, 0xff4a3a, { ...LIGHT, collide: false })
+        lantern(c, side > 0 ? x0 - 0.3 : x1 + 0.3, h - 0.8, z0 + 2)
         c.box(side > 0 ? x0 - 0.05 : x1 - 0.05, 0, z0 + 0.6, side > 0 ? x0 + 0.05 : x1 + 0.05, 2.2, z0 + 3.4, 0x6b4a32, FLAT)
       }
     // 小河和石拱桥（蒲汇塘）
     pond(c, -9, -1.8, 16, 1.8)
-    for (let k = 0; k < 5; k++) c.box(-2.4, 0, -2.6 + k * 0.25, 2.4, 0.3 * (k + 1), 2.6 - k * 0.25, 0xc2bcae, { windows: 0 })
+    for (let k = 0; k < 5; k++) c.box(-2.4, 0, -2.6 + k * 0.25, 2.4, 0.3 * (k + 1), 2.6 - k * 0.25, 0xc2bcae, W0)
     c.box(-2.4, 0, -0.9, 2.4, 0.9, 0.9, 0x1e2b2b, FLAT)
     // 老街口的牌楼
-    for (const x of [-2.6, 2.6]) c.box(x - 0.3, 0, 15, x + 0.3, 4, 15.6, 0x6b6560, { windows: 0 })
-    chineseRoof(c, 0, 15.3, 7, 1.6, 4, 2)
+    paifang(c, 0, 15.3, 5.2, 4, 'x', { roof: true })
   },
   desc: '有上千年历史的江南古镇，老街上挤满小吃和老店，蒲汇塘上架着石拱桥，是市区边上最近的古镇。',
   tip: '地铁 9 号线七宝站。'
@@ -790,16 +756,10 @@ const dishuihu: LandmarkDef = {
       for (let k = 0; k < 6; k++) c.box(-3.9, (h * k) / 6, z - 0.08, -3.9 + 3.2 * (1 - k / 6), (h * (k + 1)) / 6, z + 0.08, 0xf4f4f0, FLAT)
     }
     // 伸进湖里的观景栈桥，尽头一圈栏杆
-    c.box(4, 0.2, -1.2, 18, 0.45, 1.2, 0x8a6a4a, { windows: 0, collide: false })
+    c.box(4, 0.2, -1.2, 18, 0.45, 1.2, 0x8a6a4a, FLAT)
     c.platform(4, -1.2, 18, 1.2, 0.45)
-    c.box(14, 0.2, -3, 19, 0.45, 3, 0x8a6a4a, { windows: 0, collide: false })
-    c.platform(14, -3, 19, 3, 0.45)
-    for (const [x0, z0, x1, z1] of [
-      [14, -3.2, 19.2, -3],
-      [14, 3, 19.2, 3.2],
-      [19, -3, 19.2, 3]
-    ] as const)
-      c.box(x0, 0.45, z0, x1, 1.4, z1, 0xd8d4cc, { windows: 0, collide: true })
+    c.box(14, 0.2, -3, 19, 0.45, 3, 0x8a6a4a, FLAT)
+    deckRail(c, 14, -3.2, 19.2, 3.2, 0.45, 0.95, 0xd8d4cc, SOLID, 0.2, 'x-')
     for (let x = 6; x < 14; x += 4) c.box(x, 0, -1.4, x + 0.3, 0.3, 1.4, 0x6b4a32, FLAT)
   },
   desc: '临港新城中心的圆形人工湖，直径约 2.6 公里，像一滴落入大海的水滴；西岸的栈桥伸进湖里。',
@@ -836,15 +796,9 @@ const dongtan: LandmarkDef = {
       c.platform(x0, z0, x1, z1, 0.6)
     }
     // 观鸟塔
-    for (const dx of [-1.5, 1.5]) for (const dz of [-1.5, 1.5]) c.box(12 + dx - 0.2, 0, 4 + dz - 0.2, 12 + dx + 0.2, 8, 4 + dz + 0.2, 0x6b4a32, { windows: 0 })
-    c.box(10, 8, 2, 14, 8.3, 6, 0x8a6a4a, { windows: 0, collide: false })
-    c.platform(10, 2, 14, 6, 8.3)
-    for (const [x0, z0, x1, z1] of [
-      [10, 1.8, 14, 2],
-      [10, 6, 14, 6.2],
-      [14, 2, 14.2, 6]
-    ] as const)
-      c.box(x0, 8.3, z0, x1, 9.2, z1, 0x6b4a32, { windows: 0, collide: true })
+    for (const dx of [-1.5, 1.5]) for (const dz of [-1.5, 1.5]) boxAt(c, 12 + dx, 4 + dz, 0.4, 0.4, 0, 8, 0x6b4a32, W0)
+    c.box(10, 8, 2, 14, 8.3, 6, 0x8a6a4a, FLAT)
+    deckRail(c, 10, 1.8, 14.2, 6.2, 8.3, 0.9, 0x6b4a32, SOLID, 0.2, 'x-')
     stepRoof(c, 10, 2, 14, 6, 10.4, 1, 0x5a3a2a, 'x', 2)
     c.elevator(9, 7, 12, 8.3, 4, '观鸟塔')
     // 白鹭：站在滩上的和飞着的
@@ -921,10 +875,9 @@ const hongqiao: LandmarkDef = {
     // 站台和停着的高铁
     for (let k = 0; k < 6; k++) {
       const x = -13 + k * 5.2
-      c.box(x - 1.2, 0, -45, x + 1.2, 0.6, 45, 0xb8b2a6, { windows: 0 })
+      c.box(x - 1.2, 0, -45, x + 1.2, 0.6, 45, 0xb8b2a6, W0)
       if (k % 2 === 0) bulletTrain(c, x + 2.3, -40 + k * 3, 30 - k * 4)
-      c.box(x - 1.6, 4.2, -40, x + 1.6, 4.5, 40, 0xd8d4cc, { ...FLAT, bottom: true })
-      for (let z = -36; z <= 36; z += 12) c.box(x - 0.15, 0.6, z - 0.15, x + 0.15, 4.2, z + 0.15, 0x8a8f96, { windows: 0 })
+      canopy(c, 'z', x, -40, 40, 1.6, 4.2, 12, 0xd8d4cc, 0x8a8f96, 0.6)
     }
     // 站房：架在站台上方的大厅，玻璃立面
     c.box(-17, 6, -11, 17, 12, 11, 0xdfe6ec, { windows: 0.5, bottom: true, collide: false })
@@ -965,12 +918,7 @@ const jdConfucius: LandmarkDef = {
     c.box(-3.4, 0.6, 8.8, 3.4, 4, 12, 0x9e2f22, { windows: 0.3 })
     chineseRoof(c, 0, 10.4, 9, 5.6, 4, 3)
     chineseRoof(c, 0, 10.4, 7, 4.2, 5.8, 3)
-    for (const [x0, z0, x1, z1] of [
-      [-7.5, 1.5, -7.1, 13.5],
-      [7.1, 1.5, 7.5, 13.5],
-      [-7.5, 13.1, 7.5, 13.5]
-    ] as const)
-      c.box(x0, 0, z0, x1, 2.4, z1, 0x9e2f22, { windows: 0 })
+    wallCourse(c, [[-7.5, 1.5, -7.1, 13.5], [7.1, 1.5, 7.5, 13.5], [-7.5, 13.1, 7.5, 13.5]], 2.4, 0x9e2f22)
   },
   desc: '始建于南宋的嘉定孔庙，有“吴中第一”之称；门前栏杆上蹲着一排石狮子，旁边是汇龙潭公园。',
   tip: '在嘉定老城的塔城路上。'

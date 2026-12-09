@@ -21,27 +21,39 @@ const facing = ref(0)
 const SCALE = 0.62
 let raf = 0
 let last = 0
+let lastX = Infinity
+let lastZ = Infinity
+let lastSize = 0
+let lastWalkKey = ''
 
 function frame(now: number) {
   raf = requestAnimationFrame(frame)
-  // 10 Hz 重画就够了
+  // 10 Hz 检查：箭头照常旋转，位置和路线没变时不重绘地图
   if (now - last < 100) return
   last = now
   const c = canvas.value
-  const world = props.game.world
+  const g = props.game
+  const world = g.world
   if (!c || !world) return
+  const p = g.player.pos
+  facing.value = g.player.facing
+  const walkId = g.life.activeWalk ?? ''
+  const walkKey = walkId ? `${walkId}:${g.life.walks[walkId]?.next ?? -1}` : ''
   const dpr = Math.min(window.devicePixelRatio || 1, 2)
-  if (c.width !== props.size * dpr) {
-    c.width = c.height = props.size * dpr
+  const sizePx = props.size * dpr
+  if (sizePx === lastSize && walkKey === lastWalkKey && Math.abs(p.x - lastX) < 0.4 && Math.abs(p.z - lastZ) < 0.4) return
+  lastX = p.x
+  lastZ = p.z
+  lastSize = sizePx
+  lastWalkKey = walkKey
+  if (c.width !== sizePx) {
+    c.width = c.height = sizePx
   }
-  const p = props.game.player.pos
-  facing.value = props.game.player.facing
   const view = { x: p.x, z: p.z, scale: SCALE, width: props.size, height: props.size, dpr }
   const ctx = c.getContext('2d')!
   drawMap(ctx, world, view)
   // 正在走的 Citywalk：路线和下一站
-  const g = props.game
-  if (g.walks && g.life.activeWalk) drawWalks(ctx, view, { routes: g.walks.routes, progress: g.life.walks, only: g.life.activeWalk })
+  if (g.walks && walkId) drawWalks(ctx, view, { routes: g.walks.routes, progress: g.life.walks, only: walkId })
 }
 
 onMounted(() => (raf = requestAnimationFrame(frame)))
